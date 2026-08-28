@@ -268,6 +268,52 @@ test("contract: the registered tool names are exactly the seven agreed tools", (
 	]);
 });
 
+test("contract: list_factory returns the static catalog, never a committed revision", () => {
+	const source = read(join(srcRoot, "webmcp/tools.tsx"));
+	const start = source.indexOf('name: "list_factory"');
+	assert.ok(start >= 0, "list_factory is registered");
+	const next = source.indexOf('name: "', start + 'name: "list_factory"'.length);
+	const block = source.slice(start, next < 0 ? source.length : next);
+
+	for (const key of ["machines", "orders", "calendar"]) {
+		assert.ok(block.includes(key), `list_factory still returns ${key}`);
+	}
+	for (const forbidden of [
+		"committedRevision",
+		"committed:",
+		"baseline",
+		"revision",
+		"schedule",
+	]) {
+		assert.equal(
+			block.includes(forbidden),
+			false,
+			`list_factory must not return "${forbidden}"; the committed revision is per-user server state`,
+		);
+	}
+	assert.equal(
+		/factoryFixture\.baseline|fixture\.baseline|baselineSchedule|baselineRevision/.test(
+			block,
+		),
+		false,
+		"list_factory must not read the fixture baseline",
+	);
+});
+
+test("contract: the unauthenticated tool never leaks per-user sandbox state", () => {
+	const source = read(join(srcRoot, "webmcp/tools.tsx"));
+	const start = source.indexOf("function AlwaysTools");
+	assert.ok(start >= 0, "the signed-out tool set is a distinct component");
+	const block = source.slice(start, source.indexOf("function", start + 10));
+	assert.equal(
+		/useScenarioStore|useScenarioSnapshot|getState\(\)|dispatchCommand/.test(
+			block,
+		),
+		false,
+		"signed-out tools must not read or mutate the sandbox store",
+	);
+});
+
 test("contract: no force or skipReview parameter anywhere in src", () => {
 	assert.deepEqual(sites(ownedFiles, /skipReview|force\s*:|forceCommit/), []);
 });

@@ -115,6 +115,47 @@ test("restore: only the publishable key reaches the browser bundle", () => {
 	}
 });
 
+test("restore: sign-in is a Clerk catch-all route, not a single path", () => {
+	const splatRoute = join(repoRoot, "src/routes/sign-in.$.tsx");
+	assert.equal(
+		existsSync(splatRoute),
+		true,
+		"src/routes/sign-in.$.tsx must exist so Clerk can own its sub-paths",
+	);
+	assert.equal(
+		existsSync(join(repoRoot, "src/routes/sign-in.tsx")),
+		false,
+		"the non-catch-all src/routes/sign-in.tsx must be gone",
+	);
+
+	const source = read("src/routes/sign-in.$.tsx");
+	assert.match(source, /createFileRoute\("\/sign-in\/\$"\)/);
+	assert.match(source, /<SignIn\b/, "the route renders Clerk's <SignIn />");
+	assert.match(source, /routing="path"/);
+	assert.match(source, /path="\/sign-in"/);
+});
+
+test("restore: the generated route tree contains the sign-in splat route", () => {
+	const routeTree = read("src/routeTree.gen.ts");
+	assert.ok(
+		routeTree.includes("'/sign-in/$'") || routeTree.includes('"/sign-in/$"'),
+		"routeTree.gen.ts must register /sign-in/$ (run npm run generate-routes)",
+	);
+	assert.ok(
+		/from '\.\/routes\/sign-in\.\$'|from "\.\/routes\/sign-in\.\$"/.test(routeTree),
+		"routeTree.gen.ts must import ./routes/sign-in.$",
+	);
+	const redirects = sourceFiles().filter((file) =>
+		/redirect\(\{\s*to:\s*"\/sign-in"/.test(readFileSync(file, "utf8")),
+	);
+	for (const file of redirects) {
+		assert.ok(
+			file.startsWith(join(srcRoot, "server")),
+			`unauthenticated redirects belong on the server: ${relative(repoRoot, file)}`,
+		);
+	}
+});
+
 test("restore: DATABASE_URL is a server variable and is never VITE_ prefixed", () => {
 	const offenders = sourceFiles().filter((file) =>
 		/VITE_DATABASE_URL/.test(readFileSync(file, "utf8")),
