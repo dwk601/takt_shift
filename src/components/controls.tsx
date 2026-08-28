@@ -31,8 +31,8 @@ export function Controls({ onCommandResult }: ControlsProps) {
 	const rejectReviewClass =
 		state.status === "in_review" ? secondaryButtonClass : quietButtonClass;
 
-	function dispatch(command: Parameters<typeof dispatchCommand>[0]) {
-		onCommandResult(dispatchCommand(command));
+	async function dispatch(command: Parameters<typeof dispatchCommand>[0]) {
+		onCommandResult(await dispatchCommand(command));
 	}
 
 	return (
@@ -67,13 +67,13 @@ export function Controls({ onCommandResult }: ControlsProps) {
 				<button
 					className={createScenarioClass}
 					disabled={state.status !== "committed" || scenarioId.trim() === ""}
-					onClick={() =>
-						dispatch({
+					onClick={() => {
+						void dispatch({
 							type: "create_scenario",
 							scenarioId: scenarioId.trim(),
 							label,
-						})
-					}
+						});
+					}}
 					type="button"
 				>
 					Create scenario
@@ -81,7 +81,9 @@ export function Controls({ onCommandResult }: ControlsProps) {
 				<button
 					className={resetScenarioClass}
 					disabled={state.status === "in_review"}
-					onClick={() => dispatch({ type: "reset_sandbox" })}
+					onClick={() => {
+						void dispatch({ type: "reset_sandbox" });
+					}}
 					type="button"
 				>
 					Reset sandbox
@@ -92,7 +94,9 @@ export function Controls({ onCommandResult }: ControlsProps) {
 				<button
 					className={optimizeScenarioClass}
 					disabled={state.status !== "draft"}
-					onClick={() => dispatch({ type: "optimize_scenario" })}
+					onClick={() => {
+						void dispatch({ type: "optimize_scenario" });
+					}}
 					type="button"
 				>
 					Optimize scenario
@@ -100,7 +104,9 @@ export function Controls({ onCommandResult }: ControlsProps) {
 				<button
 					className={requestReviewClass}
 					disabled={state.status !== "draft"}
-					onClick={() => dispatch({ type: "request_review" })}
+					onClick={() => {
+						void dispatch({ type: "request_review" });
+					}}
 					type="button"
 				>
 					Request human review
@@ -108,12 +114,12 @@ export function Controls({ onCommandResult }: ControlsProps) {
 				<button
 					className={rejectReviewClass}
 					disabled={state.status !== "in_review"}
-					onClick={() =>
-						dispatch({
+					onClick={() => {
+						void dispatch({
 							type: "reject_review",
 							reason: "Human requested changes",
-						})
-					}
+						});
+					}}
 					type="button"
 				>
 					Reject review

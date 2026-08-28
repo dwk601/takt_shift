@@ -37,9 +37,9 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 		.sort(comparePlacements);
 	const canEdit = state.status === "draft";
 
-	function moveSelectedOrder(event: React.FormEvent<HTMLFormElement>) {
+	async function moveSelectedOrder(event: React.FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		const result = dispatchCommand({
+		const result = await dispatchCommand({
 			type: "move_order",
 			orderId: selectedOrderId,
 			machineId: targetMachineId,

@@ -1,3 +1,4 @@
+import { SignInButton } from "@clerk/tanstack-react-start";
 import { useState } from "react";
 import type { Violation } from "../domain/types";
 import { useScenarioSnapshot } from "../state/scenario-context";
@@ -18,10 +19,18 @@ export function SandboxPage() {
 		improved: boolean;
 		boundExhausted: boolean;
 	} | null>(null);
+	const [authRequired, setAuthRequired] = useState(false);
 	const currentSchedule = state.scenario?.schedule ?? state.committed.schedule;
 
 	function handleCommandResult(result: ScenarioDispatchResult) {
-		setLastRejections(result.rejections);
+		const rejections = "rejections" in result ? result.rejections : [];
+		setLastRejections(rejections);
+		if (!result.ok) {
+			setLastOptimization(null);
+			if (result.reason === "unauthenticated") setAuthRequired(true);
+			return;
+		}
+		setAuthRequired(false);
 		setLastOptimization(
 			result.improved === undefined
 				? null
@@ -38,6 +47,16 @@ export function SandboxPage() {
 				className="page-wrap max-w-[1200px] px-4 py-7 md:px-6 md:py-8 lg:px-8 lg:py-9"
 				inert={state.status === "in_review"}
 			>
+				{authRequired && (
+					<div
+						aria-live="assertive"
+						className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-fg"
+						role="alert"
+					>
+						<span>Your session expired. Sign in to save further changes.</span>
+						<SignInButton />
+					</div>
+				)}
 				<header className="flex flex-wrap items-end justify-between gap-8 border-b border-line pb-8">
 					<div>
 						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">

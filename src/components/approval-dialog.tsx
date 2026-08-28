@@ -98,9 +98,9 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 				<div className="mt-6 flex flex-wrap justify-end gap-3">
 					<button
 						className="rounded border border-transparent bg-transparent px-4 py-2.5 text-sm font-semibold text-fg-muted outline-hidden hover:bg-surface-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px ui-transition"
-						onClick={() =>
-							onCommandResult(dispatchCommand({ type: "reject_review" }))
-						}
+						onClick={async () => {
+							onCommandResult(await dispatchCommand({ type: "reject_review" }));
+						}}
 						type="button"
 					>
 						Reject and return to draft
@@ -108,9 +108,11 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 					<button
 						className="rounded border border-accent bg-accent px-5 py-2.5 text-sm font-semibold text-accent-fg outline-hidden hover:bg-accent/90 focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px ui-transition disabled:cursor-not-allowed disabled:opacity-45"
 						disabled={comparison.violations.length > 0}
-						onClick={() => {
+						onClick={async () => {
 							if (!comparison) return;
-							onCommandResult(dispatchCommand({ type: "approve_and_commit" }));
+							onCommandResult(
+								await dispatchCommand({ type: "approve_and_commit" }),
+							);
 						}}
 						type="button"
 					>

@@ -1,23 +1,37 @@
+import { useServerFn } from "@tanstack/react-start";
 import type { ReactNode } from "react";
-import { createContext, useContext, useRef, useSyncExternalStore } from "react";
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useRef,
+	useSyncExternalStore,
+} from "react";
 import type { SandboxState } from "../domain/types";
-import type { ScenarioStore } from "./scenario-store";
+import { dispatchCommand as dispatchCommandOnServer } from "../server/sandbox";
+import type { Command } from "./commands";
+import type { ScenarioDispatchFn, ScenarioStore } from "./scenario-store";
 import { createScenarioStore } from "./scenario-store";
 
 const ScenarioStoreContext = createContext<ScenarioStore | null>(null);
 
 export interface ScenarioProviderProps {
 	children: ReactNode;
-	initialState?: SandboxState;
+	initialState: SandboxState;
 }
 
 export function ScenarioProvider({
 	children,
 	initialState,
 }: ScenarioProviderProps) {
+	const dispatchOnServer = useServerFn(dispatchCommandOnServer);
+	const dispatchFn = useCallback<ScenarioDispatchFn>(
+		(command: Command) => dispatchOnServer({ data: command }),
+		[dispatchOnServer],
+	);
 	const storeRef = useRef<ScenarioStore | null>(null);
 	if (!storeRef.current) {
-		storeRef.current = createScenarioStore(initialState);
+		storeRef.current = createScenarioStore(initialState, dispatchFn);
 	}
 
 	return (

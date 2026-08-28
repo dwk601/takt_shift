@@ -414,38 +414,53 @@ test("reducer: state stays JSON-serializable plain data", () => {
 	}
 });
 
-test("store: dispatchCommand returns that command's own result and notifies", () => {
-	const store = createScenarioStore();
+function testStore(): ReturnType<typeof createScenarioStore> {
+	let serverState = createInitialState();
+	return createScenarioStore(serverState, async (command) => {
+		const result = reducer(serverState, command);
+		if (result.rejections.length === 0) serverState = result.state;
+		return { ok: true, ...result };
+	});
+}
+
+test("store: dispatchCommand returns that command's own result and notifies", async () => {
+	const store = testStore();
 	let notifications = 0;
 	const unsubscribe = store.subscribe(() => {
 		notifications += 1;
 	});
 
-	const created = store.dispatchCommand(CREATE);
+	const created = await store.dispatchCommand(CREATE);
+	assert.equal(created.ok, true);
+	if (!created.ok) return;
 	assert.deepEqual(created.rejections, []);
 	assert.equal(created.state.status, "draft");
 	assert.equal(store.getState(), created.state);
 
-	const optimized = store.dispatchCommand(OPTIMIZE);
+	const optimized = await store.dispatchCommand(OPTIMIZE);
+	assert.equal(optimized.ok, true);
+	if (!optimized.ok) return;
 	assert.equal(optimized.improved, true, "the store passes improved through");
 	assert.equal(typeof optimized.boundExhausted, "boolean");
 
-	const rejected = store.dispatchCommand(CREATE);
+	const rejected = await store.dispatchCommand(CREATE);
+	assert.equal(rejected.ok, true);
+	if (!rejected.ok) return;
 	assert.deepEqual(codes(rejected.rejections), ["ILLEGAL_IN_STATUS"]);
 	assert.equal(store.getState().status, "draft");
 	assert.equal(rejected.improved, undefined);
 	assert.equal(notifications, 3);
 
 	unsubscribe();
-	store.dispatchCommand(RESET);
+	await store.dispatchCommand(RESET);
 	assert.equal(notifications, 3, "unsubscribed listeners stop firing");
 	assert.deepEqual(store.getState(), createInitialState());
 });
 
-test("store: instances are independent, not a module-global singleton", () => {
-	const first = createScenarioStore();
-	const second = createScenarioStore();
-	first.dispatchCommand(CREATE);
+test("store: instances are independent, not a module-global singleton", async () => {
+	const first = testStore();
+	const second = testStore();
+	await first.dispatchCommand(CREATE);
 	assert.equal(first.getState().status, "draft");
 	assert.equal(second.getState().status, "committed");
 	assert.notEqual(first.getState(), second.getState());

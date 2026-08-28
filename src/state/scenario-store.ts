@@ -1,25 +1,25 @@
-import { createInitialState } from "../domain/fixture";
-import type { SandboxState, Violation } from "../domain/types";
+import type { SandboxState } from "../domain/types";
+import type { MutatingServerResult } from "../server/auth-result";
 import type { Command } from "./commands";
-import { reducer } from "./reducer";
 
-export interface ScenarioDispatchResult {
-	state: SandboxState;
-	rejections: Violation[];
-	improved?: boolean;
-	boundExhausted?: boolean;
-}
+export type ScenarioDispatchResult = MutatingServerResult;
+export type ScenarioDispatchFn = (
+	command: Command,
+) => Promise<ScenarioDispatchResult>;
 
 export interface ScenarioStore {
 	getState: () => SandboxState;
 	subscribe: (listener: () => void) => () => void;
-	dispatchCommand: (command: Command) => ScenarioDispatchResult;
+	dispatchCommand: (command: Command) => Promise<ScenarioDispatchResult>;
 }
 
 export function createScenarioStore(
-	initial: SandboxState = createInitialState(),
+	initial: SandboxState,
+	dispatchFn: ScenarioDispatchFn,
 ): ScenarioStore {
 	let snapshot = initial;
+	let dispatchSequence = 0;
+	let pendingDispatches: Promise<void> = Promise.resolve();
 	const listeners: (() => void)[] = [];
 
 	const getState = (): SandboxState => snapshot;
@@ -32,13 +32,23 @@ export function createScenarioStore(
 		};
 	};
 
-	const dispatchCommand = (command: Command): ScenarioDispatchResult => {
-		const result = reducer(snapshot, command);
-		snapshot = result.state;
-		for (const listener of listeners.slice()) {
-			listener();
-		}
-		return result;
+	const dispatchCommand = (
+		command: Command,
+	): Promise<ScenarioDispatchResult> => {
+		const sequence = ++dispatchSequence;
+		const response = pendingDispatches.then(async () => {
+			const result = await dispatchFn(command);
+			if (sequence === dispatchSequence && result.ok) {
+				snapshot = result.state;
+				for (const listener of listeners.slice()) listener();
+			}
+			return result;
+		});
+		pendingDispatches = response.then(
+			() => undefined,
+			() => undefined,
+		);
+		return response;
 	};
 
 	return { getState, subscribe, dispatchCommand };

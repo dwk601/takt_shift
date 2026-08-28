@@ -1,5 +1,7 @@
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
-
+import type { ReactNode } from "react";
+import HeaderUser from "../integrations/clerk/header-user";
+import AppClerkProvider from "../integrations/clerk/provider";
 import { THEME_INIT_SCRIPT } from "../lib/theme";
 import appCss from "../styles.css?url";
 
@@ -41,7 +43,7 @@ export const Route = createRootRoute({
 	shellComponent: RootDocument,
 });
 
-function RootDocument({ children }: { children: React.ReactNode }) {
+function RootDocument({ children }: { children: ReactNode }) {
 	return (
 		<html lang="en" suppressHydrationWarning>
 			<head>
@@ -50,7 +52,12 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 				<script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
 			</head>
 			<body>
-				{children}
+				<AppClerkProvider>
+					<header className="mx-auto flex w-full max-w-[1200px] justify-end px-4 py-3 md:px-6 lg:px-8">
+						<HeaderUser />
+					</header>
+					{children}
+				</AppClerkProvider>
 				<Scripts />
 			</body>
 		</html>

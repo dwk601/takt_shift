@@ -421,12 +421,26 @@ test("contract: only the reducer writes the revision number", () => {
 	);
 });
 
-test("contract: no persistence, auth, server functions or test runner sneaked in", () => {
+test("contract: the domain layer has no auth or persistence imports", () => {
 	const found = sites(
-		ownedFiles,
-		/createServerFn|drizzle|better-sqlite3|@clerk|vitest|from "jest"/,
+		sourceFiles("domain"),
+		/@clerk|drizzle|better-sqlite3/,
 	);
-	assert.deepEqual(found, [], `out-of-scope dependency at ${found.join(", ")}`);
+	assert.deepEqual(found, [], `domain boundary crossed at ${found.join(", ")}`);
+});
+
+test("contract: commands never carry a user id", () => {
+	const commands = read(join(srcRoot, "state/commands.ts"));
+	assert.equal(/userId|user_id/.test(commands), false);
+});
+
+test("contract: createServerFn appears only under src/server", () => {
+	const serverRoot = `${srcRoot}/server/`;
+	const found = sites(
+		sourceFiles().filter((file) => !file.startsWith(serverRoot)),
+		/createServerFn/,
+	);
+	assert.deepEqual(found, [], `server function outside src/server at ${found.join(", ")}`);
 });
 
 await run("contract");

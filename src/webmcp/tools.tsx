@@ -1,9 +1,15 @@
+import { useAuth } from "@clerk/tanstack-react-start";
 import { useWebMCP } from "@mcp-b/react-webmcp";
 import { useEffect, useState } from "react";
 import { diffAgainstBaseline } from "../domain/diff";
 import { factoryFixture } from "../domain/fixture";
 import { computeKpis } from "../domain/kpi";
-import type { Scenario, Violation, ViolationCode } from "../domain/types";
+import type {
+	SandboxState,
+	Scenario,
+	Violation,
+	ViolationCode,
+} from "../domain/types";
 import type { Command } from "../state/commands";
 import {
 	useScenarioSnapshot,
@@ -59,6 +65,7 @@ interface ToolResult<T = unknown> {
 	state?: unknown;
 	improved?: boolean;
 	boundExhausted?: boolean;
+	reason?: string;
 	rejections: Violation[];
 }
 
@@ -86,6 +93,13 @@ function rejection(
 }
 
 function commandResult(result: ScenarioDispatchResult): ToolResult {
+	if (!result.ok) {
+		return serialize({
+			ok: false,
+			reason: result.reason,
+			rejections: "rejections" in result ? result.rejections : [],
+		});
+	}
 	return serialize({
 		ok: result.rejections.length === 0,
 		state: result.state,
@@ -109,9 +123,7 @@ function parseBeforeOrderId(
 	return parsed === null ? { valid: false } : { valid: true, value: parsed };
 }
 
-function currentScenario(
-	state: ReturnType<typeof useScenarioSnapshot>,
-): Scenario {
+function currentScenario(state: SandboxState): Scenario {
 	return (
 		state.scenario ?? {
 			id: "committed-view",
@@ -124,29 +136,28 @@ function currentScenario(
 }
 
 function AlwaysTools() {
-	const { getState } = useScenarioStore();
+	useWebMCP({
+		name: "list_factory",
+		description:
+			"Read the static synthetic factory and its committed fixture. Protected orders cannot move; total overtime is capped at 360 minutes.",
+		inputSchema: emptyInputSchema,
+		execute: () =>
+			serialize({
+				factory: {
+					machines: factoryFixture.machines,
+					orders: factoryFixture.orders,
+					calendar: factoryFixture.calendar,
+				},
+				committedRevision: factoryFixture.baseline.number,
+				committed: factoryFixture.baseline,
+			}),
+	});
 
-	useWebMCP(
-		{
-			name: "list_factory",
-			description:
-				"Read the synthetic factory, its committed baseline, and current revision. Protected orders cannot move; total overtime is capped at 360 minutes.",
-			inputSchema: emptyInputSchema,
-			execute: () => {
-				const state = getState();
-				return serialize({
-					factory: {
-						machines: factoryFixture.machines,
-						orders: factoryFixture.orders,
-						calendar: factoryFixture.calendar,
-					},
-					committedRevision: state.committed.number,
-					committed: state.committed,
-				});
-			},
-		},
-		[getState],
-	);
+	return null;
+}
+
+function AuthenticatedReadTools() {
+	const { getState } = useScenarioStore();
 
 	useWebMCP(
 		{
@@ -200,7 +211,7 @@ function CommittedTools() {
 			description:
 				"Create an isolated draft from the current committed schedule using a scenario id and label. Protected orders cannot move; total overtime is capped at 360 minutes.",
 			inputSchema: createScenarioInputSchema,
-			execute: (input) => {
+			execute: async (input) => {
 				const scenarioId = parseString(input.scenarioId);
 				const label = parseString(input.label);
 				if (!scenarioId || !label) {
@@ -214,7 +225,7 @@ function CommittedTools() {
 					scenarioId,
 					label,
 				};
-				return commandResult(dispatchCommand(command));
+				return commandResult(await dispatchCommand(command));
 			},
 		},
 		[dispatchCommand, getState],
@@ -232,7 +243,7 @@ function DraftTools() {
 			description:
 				"Move an order by stable order and machine ids; null beforeOrderId appends. Protected orders cannot move; total overtime is capped at 360 minutes.",
 			inputSchema: moveOrderInputSchema,
-			execute: (input) => {
+			execute: async (input) => {
 				const orderId = parseString(input.orderId);
 				const machineId = parseString(input.machineId);
 				const before = parseBeforeOrderId(input.beforeOrderId);
@@ -248,7 +259,7 @@ function DraftTools() {
 					machineId,
 					beforeOrderId: before.value,
 				};
-				return commandResult(dispatchCommand(command));
+				return commandResult(await dispatchCommand(command));
 			},
 		},
 		[dispatchCommand, getState],
@@ -260,8 +271,8 @@ function DraftTools() {
 			description:
 				"Deterministically optimize the draft around protected placements. Protected orders cannot move; total overtime is capped at 360 minutes.",
 			inputSchema: emptyInputSchema,
-			execute: () =>
-				commandResult(dispatchCommand({ type: "optimize_scenario" })),
+			execute: async () =>
+				commandResult(await dispatchCommand({ type: "optimize_scenario" })),
 		},
 		[dispatchCommand, getState],
 	);
@@ -272,7 +283,8 @@ function DraftTools() {
 			description:
 				"Ask for human review of the valid draft. Protected orders cannot move; total overtime is capped at 360 minutes; requesting review is not committing and a human must decide.",
 			inputSchema: emptyInputSchema,
-			execute: () => commandResult(dispatchCommand({ type: "request_review" })),
+			execute: async () =>
+				commandResult(await dispatchCommand({ type: "request_review" })),
 		},
 		[dispatchCommand, getState],
 	);
@@ -280,9 +292,20 @@ function DraftTools() {
 	return null;
 }
 
-export function WebMcpBootstrap() {
-	const [ready, setReady] = useState(false);
+function AuthenticatedTools() {
 	const state = useScenarioSnapshot();
+
+	return (
+		<>
+			<AuthenticatedReadTools />
+			{state.status === "committed" && <CommittedTools />}
+			{state.status === "draft" && <DraftTools />}
+		</>
+	);
+}
+
+function useMcpRuntimeReady(): boolean {
+	const [ready, setReady] = useState(false);
 
 	useEffect(() => {
 		let active = true;
@@ -294,13 +317,18 @@ export function WebMcpBootstrap() {
 		};
 	}, []);
 
-	if (!ready) return null;
+	return ready;
+}
 
-	return (
-		<>
-			<AlwaysTools />
-			{state.status === "committed" && <CommittedTools />}
-			{state.status === "draft" && <DraftTools />}
-		</>
-	);
+export function WebMcpBootstrap() {
+	const ready = useMcpRuntimeReady();
+	if (!ready) return null;
+	return <AlwaysTools />;
+}
+
+export function AuthenticatedWebMcpBootstrap() {
+	const { isLoaded, isSignedIn } = useAuth();
+	const ready = useMcpRuntimeReady();
+	if (!ready || !isLoaded || !isSignedIn) return null;
+	return <AuthenticatedTools />;
 }

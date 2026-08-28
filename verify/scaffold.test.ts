@@ -1,178 +1,124 @@
-/**
- * Step 1 accept checks for the scaffold cleanup.
- *
- * Run with: npx tsx verify/scaffold.test.ts
- * Exits non-zero when any check fails.
- */
-
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { test } from "node:test";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { run, test } from "./harness";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const srcRoot = join(repoRoot, "src");
 
-const read = (relPath: string) => readFileSync(join(repoRoot, relPath), "utf8");
+const read = (path: string): string => readFileSync(join(repoRoot, path), "utf8");
 
-const pkg = JSON.parse(read("package.json")) as Record<string, unknown> & {
-	scripts?: Record<string, string>;
+const packageJson = JSON.parse(read("package.json")) as {
 	dependencies?: Record<string, string>;
 	devDependencies?: Record<string, string>;
 	optionalDependencies?: Record<string, string>;
 	peerDependencies?: Record<string, string>;
+	scripts?: Record<string, string>;
+	pnpm?: unknown;
 };
 
-const allDeps = (): Record<string, string> => ({
-	...(pkg.dependencies ?? {}),
-	...(pkg.devDependencies ?? {}),
-	...(pkg.optionalDependencies ?? {}),
-	...(pkg.peerDependencies ?? {}),
-});
-
-/** Substrings that must not appear in any dependency name. */
-const FORBIDDEN_DEP_PATTERNS = [
-	"clerk",
-	"drizzle",
-	"sqlite",
-	"dotenv",
-	"devtools",
-];
-
-/** Substrings that must not appear in tracked source text. */
-const FORBIDDEN_STRINGS = [
-	"clerk",
-	"drizzle",
-	"sqlite",
-	"dotenv",
-	"devtools",
-];
-
 function walk(dir: string): string[] {
-	const out: string[] = [];
-	for (const entry of readdirSync(dir)) {
-		if (entry === "node_modules" || entry === ".git") continue;
-		const full = join(dir, entry);
-		if (statSync(full).isDirectory()) out.push(...walk(full));
-		else out.push(full);
+	const files: string[] = [];
+	for (const name of readdirSync(dir).sort()) {
+		const full = join(dir, name);
+		if (statSync(full).isDirectory()) files.push(...walk(full));
+		else files.push(full);
 	}
-	return out;
+	return files;
 }
 
-test("1a. package.json has no clerk/drizzle/sqlite/dotenv/devtools packages", () => {
-	const names = Object.keys(allDeps());
-	const offenders = names.filter((name) =>
-		FORBIDDEN_DEP_PATTERNS.some((pattern) =>
-			name.toLowerCase().includes(pattern),
-		),
+function sourceFiles(): string[] {
+	return walk(srcRoot).filter((file) => /\.(ts|tsx)$/.test(file));
+}
+
+function dependencies(): Record<string, string> {
+	return {
+		...(packageJson.dependencies ?? {}),
+		...(packageJson.devDependencies ?? {}),
+		...(packageJson.optionalDependencies ?? {}),
+		...(packageJson.peerDependencies ?? {}),
+	};
+}
+
+test("restore: required Clerk, SQLite, Drizzle, and server dependencies are present", () => {
+	const deps = dependencies();
+	for (const dependency of [
+		"@clerk/tanstack-react-start",
+		"drizzle-orm",
+		"better-sqlite3",
+		"srvx",
+		"drizzle-kit",
+		"@types/better-sqlite3",
+		"dotenv",
+	]) {
+		assert.equal(typeof deps[dependency], "string", `${dependency} is installed`);
+	}
+});
+
+test("restore: Start keeps Clerk middleware and CSRF protection", () => {
+	const source = read("src/start.ts");
+	assert.match(source, /clerkMiddleware/);
+	assert.match(source, /createCsrfMiddleware/);
+	assert.match(source, /handlerType\s*===\s*["']serverFn["']/);
+});
+
+test("restore: Drizzle config, database scripts, and production listener are present", () => {
+	assert.equal(existsSync(join(repoRoot, "drizzle.config.ts")), true);
+	assert.equal(existsSync(join(repoRoot, "server.mjs")), true);
+	assert.equal(packageJson.scripts?.start, "node server.mjs");
+	for (const script of ["db:generate", "db:migrate", "db:push", "db:studio"]) {
+		assert.equal(typeof packageJson.scripts?.[script], "string", `${script} exists`);
+	}
+});
+
+test("restore: the Clerk secret is absent from client modules", () => {
+	const serverRoot = join(srcRoot, "server");
+	const clientFiles = sourceFiles().filter(
+		(file) => !file.startsWith(`${serverRoot}/`),
 	);
-	assert.deepEqual(offenders, [], `forbidden packages present: ${offenders}`);
-});
-
-test("1b. package.json has no db:* scripts", () => {
-	const scripts = Object.keys(pkg.scripts ?? {});
-	const offenders = scripts.filter((name) => name.startsWith("db:"));
-	assert.deepEqual(offenders, [], `db:* scripts present: ${offenders}`);
-});
-
-test("1c. package.json has no pnpm block", () => {
-	assert.equal(
-		Object.hasOwn(pkg, "pnpm"),
-		false,
-		"package.json still declares a pnpm block",
+	const offenders = clientFiles.filter((file) =>
+		readFileSync(file, "utf8").includes("CLERK_SECRET_KEY"),
+	);
+	assert.deepEqual(
+		offenders.map((file) => relative(repoRoot, file)),
+		[],
+		"CLERK_SECRET_KEY must not be referenced by client modules",
 	);
 });
 
-test("1d. npm is the only lockfile", () => {
+test("restore: npm is the only lockfile and package.json has no pnpm block", () => {
 	assert.equal(existsSync(join(repoRoot, "package-lock.json")), true);
-	for (const other of ["pnpm-lock.yaml", "yarn.lock", "bun.lockb"]) {
+	for (const lockfile of ["pnpm-lock.yaml", "yarn.lock", "bun.lockb"]) {
 		assert.equal(
-			existsSync(join(repoRoot, other)),
+			existsSync(join(repoRoot, lockfile)),
 			false,
-			`unexpected lockfile: ${other}`,
+			`unexpected lockfile: ${lockfile}`,
 		);
 	}
+	assert.equal(Object.hasOwn(packageJson, "pnpm"), false);
 });
 
-test("2. dependencies include @mcp-b/global and @mcp-b/react-webmcp", () => {
-	const deps = pkg.dependencies ?? {};
-	assert.equal(
-		typeof deps["@mcp-b/global"],
-		"string",
-		"@mcp-b/global missing from dependencies",
+test("restore: no TanStack Devtools are installed or referenced", () => {
+	const offenders = Object.keys(dependencies()).filter((name) =>
+		/devtools/i.test(name),
 	);
-	assert.equal(
-		typeof deps["@mcp-b/react-webmcp"],
-		"string",
-		"@mcp-b/react-webmcp missing from dependencies",
+	assert.deepEqual(offenders, []);
+	const sourceOffenders = sourceFiles().filter((file) =>
+		/devtools/i.test(readFileSync(file, "utf8")),
 	);
-});
-
-test("3. scaffold files and directories are deleted", () => {
-	const removed = [
-		"src/db",
-		"src/integrations/clerk",
-		"src/start.ts",
-		"drizzle.config.ts",
-		".env.example",
-	];
-	const survivors = removed.filter((p) => existsSync(join(repoRoot, p)));
-	assert.deepEqual(survivors, [], `still present: ${survivors}`);
-});
-
-test("4. src/routes/__root.tsx has no Clerk or Devtools strings", () => {
-	const source = read("src/routes/__root.tsx").toLowerCase();
-	const offenders = ["clerk", "devtools"].filter((s) => source.includes(s));
-	assert.deepEqual(offenders, [], `__root.tsx mentions: ${offenders}`);
-});
-
-test("5. vite.config.ts has no devtools", () => {
-	const source = read("vite.config.ts").toLowerCase();
-	assert.equal(
-		source.includes("devtools"),
-		false,
-		"vite.config.ts still references devtools",
+	assert.deepEqual(
+		sourceOffenders.map((file) => relative(repoRoot, file)),
+		[],
 	);
+	assert.equal(/devtools/i.test(read("vite.config.ts")), false);
+	assert.equal(/devtools/i.test(read("src/routes/__root.tsx")), false);
 });
 
-test("6. forbidden strings absent from src/ and package.json", () => {
-	const files = [...walk(join(repoRoot, "src")), join(repoRoot, "package.json")];
-	const offenders: string[] = [];
-	for (const file of files) {
-		const text = readFileSync(file, "utf8").toLowerCase();
-		for (const needle of FORBIDDEN_STRINGS) {
-			if (text.includes(needle)) {
-				offenders.push(`${relative(repoRoot, file)}: ${needle}`);
-			}
-		}
-	}
-	assert.deepEqual(offenders, [], `forbidden strings: ${offenders.join(", ")}`);
+test("restore: Docker ignores environment files and the database", () => {
+	const dockerignore = read(".dockerignore");
+	assert.match(dockerignore, /^\.env\*$/m);
+	assert.match(dockerignore, /^\*\.db\*$/m);
 });
 
-const runner = process.platform === "win32" ? "npx.cmd" : "npx";
-
-test("7a. npx tsc --noEmit exits 0", () => {
-	const result = spawnSync(runner, ["tsc", "--noEmit"], {
-		cwd: repoRoot,
-		encoding: "utf8",
-	});
-	assert.equal(
-		result.status,
-		0,
-		`tsc failed (${result.status}):\n${result.stdout}${result.stderr}`,
-	);
-});
-
-test("7b. npm run check exits 0", () => {
-	const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-	const result = spawnSync(npm, ["run", "check"], {
-		cwd: repoRoot,
-		encoding: "utf8",
-	});
-	assert.equal(
-		result.status,
-		0,
-		`npm run check failed (${result.status}):\n${result.stdout}${result.stderr}`,
-	);
-});
+await run("scaffold");
