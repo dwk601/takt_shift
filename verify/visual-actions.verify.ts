@@ -1,0 +1,432 @@
+/**
+ * Visual-action surface checks: controls.tsx, violation-list.tsx and
+ * approval-dialog.tsx may be restyled, but their labels, order, disabled
+ * gates, dispatched commands and a11y semantics are contract.
+ *
+ *   npx tsx verify/visual-actions.verify.ts
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { run, test } from "./harness";
+
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const componentsRoot = join(repoRoot, "src/components");
+
+function read(name: string): string {
+	return readFileSync(join(componentsRoot, name), "utf8");
+}
+
+const controls = read("controls.tsx");
+const violationList = read("violation-list.tsx");
+const approvalDialog = read("approval-dialog.tsx");
+
+/** Index of the `>` that closes an opening tag, skipping strings and `{}`. */
+function findTagEnd(source: string, start: number): number {
+	let depth = 0;
+	let quote = "";
+	for (let index = start; index < source.length; index += 1) {
+		const char = source[index];
+		if (quote !== "") {
+			if (char === quote) quote = "";
+			continue;
+		}
+		if (char === '"' || char === "'" || char === "`") {
+			quote = char;
+			continue;
+		}
+		if (char === "{") depth += 1;
+		else if (char === "}") depth -= 1;
+		else if (char === ">" && depth === 0) return index;
+	}
+	throw new Error("unterminated opening tag");
+}
+
+interface ButtonNode {
+	label: string;
+	block: string;
+	start: number;
+	end: number;
+}
+
+function parseButtons(source: string): ButtonNode[] {
+	const buttons: ButtonNode[] = [];
+	for (const match of source.matchAll(/<button\b/g)) {
+		const start = match.index ?? 0;
+		const tagEnd = findTagEnd(source, start);
+		const close = source.indexOf("</button>", tagEnd);
+		assert.ok(close > tagEnd, "every <button> is closed");
+		const end = close + "</button>".length;
+		buttons.push({
+			label: source
+				.slice(tagEnd + 1, close)
+				.replace(/\s+/g, " ")
+				.trim(),
+			block: source.slice(start, end),
+			start,
+			end,
+		});
+	}
+	return buttons;
+}
+
+/** The balanced `{...}` expression of a JSX attribute, or "" when absent. */
+function attribute(block: string, name: string): string {
+	const marker = `${name}={`;
+	const start = block.indexOf(marker);
+	if (start < 0) return "";
+	let depth = 0;
+	for (let index = start + name.length + 1; index < block.length; index += 1) {
+		const char = block[index];
+		if (char === "{") depth += 1;
+		else if (char === "}") {
+			depth -= 1;
+			if (depth === 0) {
+				return block.slice(start + marker.length, index).replace(/\s+/g, " ");
+			}
+		}
+	}
+	throw new Error(`unterminated ${name} attribute`);
+}
+
+function buttonByLabel(buttons: ButtonNode[], label: string): ButtonNode {
+	const found = buttons.find((button) => button.label === label);
+	assert.ok(found, `a button labelled "${label}" exists`);
+	return found;
+}
+
+const controlButtons = parseButtons(controls);
+const controlLabels = [
+	"Create scenario",
+	"Reset sandbox",
+	"Optimize scenario",
+	"Request human review",
+	"Reject review",
+];
+
+// --- controls.tsx ---------------------------------------------------------
+
+test("controls: button labels and order are unchanged", () => {
+	assert.deepEqual(
+		controlButtons.map((button) => button.label),
+		controlLabels,
+	);
+});
+
+test("controls: the create/reset row precedes the optimize/request/reject row", () => {
+	const reset = buttonByLabel(controlButtons, "Reset sandbox");
+	const optimize = buttonByLabel(controlButtons, "Optimize scenario");
+	const between = controls.slice(reset.end, optimize.start);
+	assert.ok(
+		/<\/div>/.test(between) && /<div\b/.test(between),
+		"the two action rows stay in separate containers",
+	);
+});
+
+test("controls: every disabled condition is unchanged", () => {
+	const expectations: [string, RegExp[]][] = [
+		[
+			"Create scenario",
+			[
+				/status\s*!==\s*"committed"/,
+				/scenarioId[\s\S]*(?:trim\(\)\s*===\s*""|length\s*===\s*0|!\s*scenarioId)/,
+			],
+		],
+		["Reset sandbox", [/status\s*===\s*"in_review"/]],
+		["Optimize scenario", [/status\s*!==\s*"draft"/]],
+		["Request human review", [/status\s*!==\s*"draft"/]],
+		["Reject review", [/status\s*!==\s*"in_review"/]],
+	];
+	for (const [label, patterns] of expectations) {
+		const disabled = attribute(
+			buttonByLabel(controlButtons, label).block,
+			"disabled",
+		);
+		assert.ok(disabled !== "", `"${label}" keeps a disabled gate`);
+		for (const pattern of patterns) {
+			assert.ok(
+				pattern.test(disabled),
+				`"${label}" disabled gate must match ${pattern}, got: ${disabled}`,
+			);
+		}
+	}
+});
+
+test("controls: each button dispatches its original command type", () => {
+	const expectations: [string, string][] = [
+		["Create scenario", "create_scenario"],
+		["Reset sandbox", "reset_sandbox"],
+		["Optimize scenario", "optimize_scenario"],
+		["Request human review", "request_review"],
+		["Reject review", "reject_review"],
+	];
+	for (const [label, commandType] of expectations) {
+		const onClick = attribute(
+			buttonByLabel(controlButtons, label).block,
+			"onClick",
+		);
+		assert.ok(
+			new RegExp(`type:\\s*"${commandType}"`).test(onClick),
+			`"${label}" must dispatch ${commandType}, got: ${onClick}`,
+		);
+	}
+	const dispatched = [...controls.matchAll(/type:\s*"([a-z_]+)"/g)]
+		.map((match) => match[1])
+		.sort();
+	assert.deepEqual(dispatched, [
+		"create_scenario",
+		"optimize_scenario",
+		"reject_review",
+		"request_review",
+		"reset_sandbox",
+	]);
+});
+
+test("controls: the inputs stay disabled outside committed status", () => {
+	const inputs = [...controls.matchAll(/<input\b/g)];
+	assert.ok(inputs.length >= 2, "the scenario id and label inputs exist");
+	for (const match of inputs) {
+		const start = match.index ?? 0;
+		const block = controls.slice(start, findTagEnd(controls, start) + 1);
+		assert.ok(
+			/status\s*!==\s*"committed"/.test(attribute(block, "disabled")),
+			"inputs are disabled when status is not committed",
+		);
+	}
+});
+
+test("controls: slop classes are gone", () => {
+	for (const pattern of [
+		/island-kicker/,
+		/\bdark:/,
+		/rounded-full/,
+		/rounded-3xl/,
+		/rounded-2xl/,
+		/rounded-xl/,
+		/island-shell/,
+		/display-title/,
+	]) {
+		assert.equal(
+			pattern.test(controls),
+			false,
+			`controls.tsx must not use ${pattern}`,
+		);
+	}
+});
+
+test("controls: the primary accent fill is selected from state.status", () => {
+	assert.ok(
+		/\bbg-accent\b/.test(controls),
+		"controls.tsx uses an accent fill for the primary action",
+	);
+	for (const status of ["committed", "draft", "in_review"]) {
+		assert.ok(
+			controls.includes(`"${status}"`),
+			`controls.tsx branches on the ${status} status`,
+		);
+	}
+	assert.ok(
+		/state\.status/.test(controls),
+		"the hierarchy is derived from state.status",
+	);
+
+	// The accent fill must be reachable only through a status branch, whether it
+	// lives in a named class constant or is chosen inline.
+	const declaration = controls.match(
+		/const\s+(\w+)\s*=\s*[^;]*\bbg-accent\b[^;]*;/,
+	);
+	if (declaration) {
+		const name = declaration[1];
+		const selectors = [
+			...controls.matchAll(
+				new RegExp(`const\\s+\\w+\\s*=\\s*[^;]*\\b${name}\\b[^;]*;`, "g"),
+			),
+		].filter((match) => /state\.status/.test(match[0]));
+		assert.ok(
+			selectors.length > 0,
+			`the accent class \`${name}\` must be selected by state.status`,
+		);
+		for (const status of ["committed", "draft"]) {
+			assert.ok(
+				selectors.some((match) => match[0].includes(`"${status}"`)),
+				`the accent class must be branched for the ${status} status`,
+			);
+		}
+	} else {
+		assert.ok(
+			/state\.status[\s\S]{0,240}bg-accent/.test(controls),
+			"the accent fill must be chosen from state.status",
+		);
+	}
+
+	// Buttons keep their class through a className attribute, not a swap of
+	// markup order.
+	for (const label of controlLabels) {
+		const button = buttonByLabel(controlButtons, label);
+		assert.ok(/className=/.test(button.block), `"${label}" keeps a className`);
+	}
+});
+
+// --- violation-list.tsx ---------------------------------------------------
+
+test("violation-list: the polite live region is preserved", () => {
+	assert.ok(violationList.includes('aria-live="polite"'));
+});
+
+test("violation-list: it returns null before rendering anything when empty", () => {
+	const guard = violationList.match(
+		/violations\.length\s*===\s*0[\s\S]{0,40}return null/,
+	);
+	assert.ok(guard, "an early return guards the empty case");
+	const firstJsx = violationList.indexOf("return (");
+	assert.ok(firstJsx > (guard.index ?? 0), "the guard precedes the JSX return");
+});
+
+test("violation-list: the default label is still `Action rejected`", () => {
+	assert.ok(/label\s*=\s*"Action rejected"/.test(violationList));
+});
+
+test("violation-list: danger tokens and mono codes are used", () => {
+	const classNames = [...violationList.matchAll(/className="([^"]*)"/g)].map(
+		(match) => match[1],
+	);
+	assert.ok(
+		classNames.some((value) => /\bdanger\b|-danger\b|danger\//.test(value)),
+		"the notice uses a danger token in its classes",
+	);
+	assert.ok(
+		classNames.some((value) => /\bfont-mono\b/.test(value)),
+		"violation codes render in font-mono",
+	);
+	const codeElement = violationList.match(
+		/<(\w+)[^>]*className="([^"]*font-mono[^"]*)"[^>]*>\s*\{violation\.code\}/,
+	);
+	assert.ok(codeElement, "the mono class is on the violation code element");
+	assert.equal(
+		/\bdark:/.test(violationList),
+		false,
+		"violation-list.tsx must not use dark: variants",
+	);
+});
+
+test("violation-list: it imports a lucide alert icon at strokeWidth 1.5", () => {
+	assert.ok(
+		/import\s*\{[^}]*\bAlert(?:Triangle|Circle)\b[^}]*\}\s*from\s*"lucide-react"/.test(
+			violationList,
+		),
+		"an AlertTriangle/AlertCircle icon comes from lucide-react",
+	);
+	assert.ok(
+		/strokeWidth=\{1\.5\}/.test(violationList),
+		"icons use strokeWidth 1.5",
+	);
+});
+
+// --- approval-dialog.tsx --------------------------------------------------
+
+const dialogButtons = parseButtons(approvalDialog);
+
+test("approval-dialog: dialog semantics are unchanged", () => {
+	assert.ok(approvalDialog.includes('role="dialog"'));
+	assert.ok(approvalDialog.includes('aria-modal="true"'));
+	assert.ok(approvalDialog.includes('aria-labelledby="approval-dialog-title"'));
+	assert.ok(approvalDialog.includes('id="approval-dialog-title"'));
+});
+
+test("approval-dialog: approve stays gated on the diff and violations", () => {
+	const approve = buttonByLabel(dialogButtons, "Approve and commit");
+	const disabled = attribute(approve.block, "disabled");
+	assert.ok(
+		/diffRendered/.test(disabled),
+		`approve must wait for the rendered diff, got: ${disabled}`,
+	);
+	assert.ok(
+		/violations\.length\s*>\s*0/.test(disabled),
+		`approve must be blocked by violations, got: ${disabled}`,
+	);
+});
+
+test("approval-dialog: approve_and_commit is dispatched only from onClick", () => {
+	const approve = buttonByLabel(dialogButtons, "Approve and commit");
+	assert.ok(
+		/approve_and_commit/.test(attribute(approve.block, "onClick")),
+		"the commit dispatch lives in the approve onClick handler",
+	);
+	const occurrences = approvalDialog.match(/approve_and_commit/g) ?? [];
+	assert.equal(
+		occurrences.length,
+		1,
+		"approve_and_commit appears exactly once in the dialog",
+	);
+	const reject = buttonByLabel(dialogButtons, "Reject and return to draft");
+	assert.ok(/reject_review/.test(attribute(reject.block, "onClick")));
+});
+
+test("approval-dialog: no reset path, no effects and no timers", () => {
+	for (const pattern of [
+		/reset_sandbox/,
+		/useEffect/,
+		/setTimeout/,
+		/setInterval/,
+		/requestAnimationFrame/,
+	]) {
+		assert.equal(
+			pattern.test(approvalDialog),
+			false,
+			`approval-dialog.tsx must not use ${pattern}`,
+		);
+	}
+});
+
+test("approval-dialog: the backdrop uses the scrim token, not a blur", () => {
+	assert.ok(
+		/\bbg-scrim\b/.test(approvalDialog),
+		"the backdrop is filled with the scrim token",
+	);
+	assert.equal(
+		/backdrop-blur/.test(approvalDialog),
+		false,
+		"the backdrop must not blur",
+	);
+});
+
+test("approval-dialog: approve is the only accent-filled action", () => {
+	const approve = buttonByLabel(dialogButtons, "Approve and commit");
+	const reject = buttonByLabel(dialogButtons, "Reject and return to draft");
+	assert.ok(
+		/\bbg-accent\b/.test(approve.block) &&
+			/\btext-accent-fg\b/.test(approve.block),
+		"approve uses the accent fill with accent foreground",
+	);
+	assert.equal(
+		/\bbg-accent\b|\btext-accent-fg\b/.test(reject.block),
+		false,
+		"reject must stay quiet, not accent-filled",
+	);
+});
+
+test("approval-dialog: no dark: variants", () => {
+	assert.equal(/\bdark:/.test(approvalDialog), false);
+});
+
+test("approval-dialog: KPI deltas print a sign and stay neutral", () => {
+	const uses = [...approvalDialog.matchAll(/signed\(/g)];
+	assert.ok(uses.length > 0, "deltas render through signed()");
+	assert.ok(
+		/function signed\(/.test(approvalDialog),
+		"signed() is still defined locally",
+	);
+	for (const use of uses) {
+		const index = use.index ?? 0;
+		if (approvalDialog.slice(index - 9, index).includes("function")) continue;
+		const window = approvalDialog.slice(Math.max(0, index - 320), index + 120);
+		assert.equal(
+			/\btext-ok\b|\btext-danger\b/.test(window),
+			false,
+			"KPI deltas must not carry comparison polarity colours",
+		);
+	}
+});
+
+await run("visual-actions");
