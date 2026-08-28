@@ -1,3 +1,4 @@
+import { AlertTriangle } from "lucide-react";
 import type { Violation } from "../domain/types";
 
 interface ViolationListProps {
@@ -14,15 +15,22 @@ export function ViolationList({
 	return (
 		<section
 			aria-live="polite"
-			className="rounded-2xl border border-red-300/60 bg-red-50/80 p-4 text-red-950 shadow-sm dark:border-red-400/30 dark:bg-red-950/30 dark:text-red-100"
+			className="rounded border border-danger bg-danger/10 p-4 font-sans text-danger"
 		>
-			<h2 className="font-bold">{label}</h2>
+			<div className="flex items-center gap-2">
+				<AlertTriangle
+					aria-hidden="true"
+					className="size-4 shrink-0"
+					strokeWidth={1.5}
+				/>
+				<h2 className="font-semibold">{label}</h2>
+			</div>
 			<ul className="mt-2 space-y-2 text-sm">
 				{violations.map((violation) => (
 					<li
 						key={`${violation.code}-${violation.orderId ?? ""}-${violation.machineId ?? ""}-${violation.message}`}
 					>
-						<strong className="mr-2 font-extrabold tracking-wide">
+						<strong className="mr-2 font-mono font-semibold tracking-wide">
 							{violation.code}
 						</strong>
 						<span>{violation.message}</span>
