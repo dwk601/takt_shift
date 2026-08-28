@@ -10,7 +10,7 @@ interface ControlsProps {
 }
 
 const buttonBaseClass =
-	"rounded border px-4 py-2.5 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px ui-transition disabled:cursor-not-allowed disabled:opacity-45";
+	"rounded border px-4 py-2.5 text-sm font-semibold outline-hidden focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px ui-transition disabled:cursor-not-allowed disabled:opacity-45";
 const primaryButtonClass = `${buttonBaseClass} border-accent bg-accent text-accent-fg hover:bg-accent/90`;
 const secondaryButtonClass = `${buttonBaseClass} border-line bg-surface text-fg hover:bg-surface-raised`;
 const quietButtonClass = `${buttonBaseClass} border-transparent bg-transparent text-fg-muted hover:bg-surface-raised hover:text-fg`;
@@ -49,7 +49,7 @@ export function Controls({ onCommandResult }: ControlsProps) {
 				<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
 					Scenario id
 					<input
-						className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent ui-transition"
+						className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-fg outline-hidden focus-visible:ring-2 focus-visible:ring-accent ui-transition"
 						disabled={state.status !== "committed"}
 						value={scenarioId}
 						onChange={(event) => setScenarioId(event.target.value)}
@@ -58,7 +58,7 @@ export function Controls({ onCommandResult }: ControlsProps) {
 				<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
 					Label
 					<input
-						className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent ui-transition"
+						className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-fg outline-hidden focus-visible:ring-2 focus-visible:ring-accent ui-transition"
 						disabled={state.status !== "committed"}
 						value={label}
 						onChange={(event) => setLabel(event.target.value)}
