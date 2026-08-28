@@ -130,7 +130,8 @@ test("createInitialState: status committed, revision 1, no scenario", () => {
 	assert.equal(state.status, "committed");
 	assert.equal(state.revision, 1);
 	assert.equal(state.committed.number, 1);
-	assert.equal(state.scenario, null);
+	assert.deepEqual(state.scenarios, []);
+	assert.equal(state.activeScenarioId, null);
 	assert.deepEqual(state.committed.schedule.placements, EXPECTED_BASELINE);
 });
 

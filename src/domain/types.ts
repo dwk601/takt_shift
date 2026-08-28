@@ -1,5 +1,7 @@
 export type ScenarioStatus = "committed" | "draft" | "in_review";
 
+export const MAX_SCENARIOS = 8;
+export const MAX_REVISIONS = 25;
 export const OVERTIME_CAP_MINUTES = 360;
 
 export interface Machine {
@@ -55,6 +57,9 @@ export type ViolationCode =
 	| "UNKNOWN_MACHINE"
 	| "CAPABILITY_MISMATCH"
 	| "ILLEGAL_IN_STATUS"
+	| "UNKNOWN_SCENARIO"
+	| "SCENARIO_NOT_ACTIVE"
+	| "SCENARIO_LIMIT_REACHED"
 	| "INVALID_INPUT";
 
 export interface Violation {
@@ -68,5 +73,7 @@ export interface SandboxState {
 	status: ScenarioStatus;
 	revision: number;
 	committed: Revision;
-	scenario: Scenario | null;
+	revisions: Revision[];
+	scenarios: Scenario[];
+	activeScenarioId: string | null;
 }

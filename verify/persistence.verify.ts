@@ -42,7 +42,9 @@ interface RawRow {
 	status: string;
 	revision: number;
 	committed_json: string;
-	scenario_json: string | null;
+	revisions_json: string;
+	scenarios_json: string;
+	active_scenario_id: string | null;
 }
 
 /** Reads the row straight off disk with a fresh connection, i.e. a reload. */
@@ -65,10 +67,9 @@ function reloadState(userId: string): SandboxState {
 		status: row.status as SandboxState["status"],
 		revision: row.revision,
 		committed: JSON.parse(row.committed_json) as SandboxState["committed"],
-		scenario:
-			row.scenario_json === null
-				? null
-				: (JSON.parse(row.scenario_json) as SandboxState["scenario"]),
+		revisions: JSON.parse(row.revisions_json) as SandboxState["revisions"],
+		scenarios: JSON.parse(row.scenarios_json) as SandboxState["scenarios"],
+		activeScenarioId: row.active_scenario_id,
 	};
 }
 
@@ -82,8 +83,8 @@ const newScenario: Command = {
 function commitOnce(userId: string): SandboxState {
 	for (const command of [
 		newScenario,
-		{ type: "optimize_scenario" } as Command,
-		{ type: "request_review" } as Command,
+		{ type: "optimize_scenario", scenarioId: "scenario-1" } as Command,
+		{ type: "request_review", scenarioId: "scenario-1" } as Command,
 		{ type: "approve_and_commit" } as Command,
 	]) {
 		const result = dispatchForUser(userId, command);
@@ -135,17 +136,18 @@ test("persistence: one row per user, and user A's sandbox is not user B's", () =
 		createInitialState(),
 		"user B is seeded independently of user A",
 	);
-	assert.equal(other.scenario, null);
+	assert.deepEqual(other.scenarios, []);
+	assert.equal(other.activeScenarioId, null);
 
 	const mine = loadOrSeed("tenant-a");
 	assert.equal(mine.status, "draft");
-	assert.equal(mine.scenario?.id, "scenario-1");
+	assert.equal(mine.scenarios[0]?.id, "scenario-1");
 
 	assert.equal(reloadRows("tenant-a").length, 1);
 	assert.equal(reloadRows("tenant-b").length, 1);
 	assert.notEqual(
-		reloadRows("tenant-a")[0].scenario_json,
-		reloadRows("tenant-b")[0].scenario_json,
+		reloadRows("tenant-a")[0].scenarios_json,
+		reloadRows("tenant-b")[0].scenarios_json,
 	);
 });
 
@@ -174,6 +176,7 @@ test("persistence: a reducer validation failure writes nothing", () => {
 
 	const move: Command = {
 		type: "move_order",
+		scenarioId: "scenario-1",
 		orderId: "DOT-104",
 		machineId: "LINE-B",
 		beforeOrderId: null,
@@ -272,11 +275,17 @@ test("persistence: the stored state is exactly what the reducer returned", () =>
 
 	for (const command of [
 		newScenario,
-		{ type: "optimize_scenario" } as Command,
-		{ type: "move_order", orderId: "DOT-104", machineId: "LINE-B", beforeOrderId: null } as Command,
-		{ type: "request_review" } as Command,
+		{ type: "optimize_scenario", scenarioId: "scenario-1" } as Command,
+		{
+			type: "move_order",
+			scenarioId: "scenario-1",
+			orderId: "DOT-104",
+			machineId: "LINE-B",
+			beforeOrderId: null,
+		} as Command,
+		{ type: "request_review", scenarioId: "scenario-1" } as Command,
 		{ type: "reject_review" } as Command,
-		{ type: "request_review" } as Command,
+		{ type: "request_review", scenarioId: "scenario-1" } as Command,
 		{ type: "approve_and_commit" } as Command,
 	]) {
 		const oracle = reducer(expected, command);
@@ -302,7 +311,7 @@ test("persistence: the revision increments exactly once per commit and survives 
 	commitOnce(userId);
 	assert.equal(reloadState(userId).revision, 2);
 	assert.equal(reloadState(userId).status, "committed");
-	assert.equal(reloadState(userId).scenario, null);
+	assert.deepEqual(reloadState(userId).scenarios, []);
 
 	// A non-committing round trip must not move the revision.
 	dispatchForUser(userId, {
@@ -310,13 +319,19 @@ test("persistence: the revision increments exactly once per commit and survives 
 		scenarioId: "scenario-2",
 		label: "Second",
 	});
-	dispatchForUser(userId, { type: "request_review" });
+	dispatchForUser(userId, {
+		type: "request_review",
+		scenarioId: "scenario-2",
+	});
 	assert.equal(reloadState(userId).revision, 2, "review does not commit");
 
 	dispatchForUser(userId, { type: "reject_review" });
 	assert.equal(reloadState(userId).revision, 2, "reject does not commit");
 
-	const approved = dispatchForUser(userId, { type: "request_review" });
+	const approved = dispatchForUser(userId, {
+		type: "request_review",
+		scenarioId: "scenario-2",
+	});
 	assert.deepEqual(approved.rejections, []);
 	dispatchForUser(userId, { type: "approve_and_commit" });
 	assert.equal(reloadState(userId).revision, 3, "one commit, one increment");

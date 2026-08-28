@@ -21,12 +21,19 @@ const CREATE: Command = {
 };
 const MOVE: Command = {
 	type: "move_order",
+	scenarioId: "sandbox-1",
 	orderId: "DOT-101",
 	machineId: "LINE-B",
 	beforeOrderId: null,
 };
-const OPTIMIZE: Command = { type: "optimize_scenario" };
-const REQUEST: Command = { type: "request_review" };
+const OPTIMIZE: Command = {
+	type: "optimize_scenario",
+	scenarioId: "sandbox-1",
+};
+const REQUEST: Command = {
+	type: "request_review",
+	scenarioId: "sandbox-1",
+};
 const REJECT: Command = { type: "reject_review" };
 const APPROVE: Command = { type: "approve_and_commit" };
 const RESET: Command = { type: "reset_sandbox" };
@@ -118,7 +125,7 @@ test("reducer: create_scenario branches from the committed revision", () => {
 	const result = reducer(state, CREATE);
 	assert.equal(result.state.status, "draft");
 	assert.deepEqual(result.rejections, []);
-	const scenario = result.state.scenario;
+	const scenario = result.state.scenarios[0];
 	assert.ok(scenario, "a scenario exists");
 	assert.equal(scenario.id, "sandbox-1");
 	assert.equal(scenario.label, "Verify scenario");
@@ -137,7 +144,10 @@ test("reducer: move_order and optimize_scenario stay in draft", () => {
 	const moved = reducer(draftState(), MOVE);
 	assert.equal(moved.state.status, "draft");
 	assert.deepEqual(moved.rejections, []);
-	assert.notDeepEqual(moved.state.scenario?.schedule, draftState().scenario?.schedule);
+	assert.notDeepEqual(
+		moved.state.scenarios[0]?.schedule,
+		draftState().scenarios[0]?.schedule,
+	);
 
 	const optimized = reducer(draftState(), OPTIMIZE);
 	assert.equal(optimized.state.status, "draft");
@@ -191,6 +201,7 @@ test("reducer: a rejected move_order leaves state unchanged with violations", ()
 	const state = draftState();
 	const result = reducer(state, {
 		type: "move_order",
+		scenarioId: "sandbox-1",
 		orderId: "DOT-104",
 		machineId: "LINE-A",
 		beforeOrderId: null,
@@ -207,7 +218,7 @@ test("reducer: a rejected move_order leaves state unchanged with violations", ()
 test("reducer: request_review on a valid schedule moves to in_review", () => {
 	const result = reducer(draftState(), REQUEST);
 	assert.equal(result.state.status, "in_review");
-	assert.equal(result.state.scenario?.status, "in_review");
+	assert.equal(result.state.scenarios[0]?.status, "in_review");
 	assert.deepEqual(result.rejections, []);
 	assert.equal(result.state.revision, 1);
 });
@@ -216,18 +227,21 @@ test("reducer: request_review on an invalid schedule stays draft", () => {
 	const state: SandboxState = {
 		...committedState(),
 		status: "draft",
-		scenario: draftScenario(
-			scheduleOf(
-				withPlacement(baselinePlacements(), "DOT-101", {
-					startMinute: 940,
-					endMinute: 1000,
-				}),
+		scenarios: [
+			draftScenario(
+				scheduleOf(
+					withPlacement(baselinePlacements(), "DOT-101", {
+						startMinute: 940,
+						endMinute: 1000,
+					}),
+				),
 			),
-		),
+		],
+		activeScenarioId: "sandbox-1",
 	};
 	const result = reducer(state, REQUEST);
 	assert.equal(result.state.status, "draft");
-	assert.equal(result.state.scenario?.status, "draft");
+	assert.equal(result.state.scenarios[0]?.status, "draft");
 	assert.equal(result.state, state, "state is unchanged");
 	assert.ok(
 		result.rejections.some(
@@ -245,8 +259,8 @@ test("reducer: approve_and_commit increments the revision by exactly 1", () => {
 	assert.equal(result.state.revision, state.revision + 1);
 	assert.equal(result.state.revision, 2);
 	assert.equal(result.state.committed.number, 2);
-	assert.equal(result.state.scenario, null);
-	assert.deepEqual(result.state.committed.schedule, state.scenario?.schedule);
+	assert.deepEqual(result.state.scenarios, []);
+	assert.deepEqual(result.state.committed.schedule, state.scenarios[0]?.schedule);
 });
 
 test("reducer: approve_and_commit is the sole writer of revision", () => {
@@ -288,12 +302,12 @@ test("reducer: reject_review leaves the baseline and revision untouched", () => 
 	const committedBefore = clone(state.committed);
 	const result = reducer(state, { type: "reject_review", reason: "not yet" });
 	assert.equal(result.state.status, "draft");
-	assert.equal(result.state.scenario?.status, "draft");
+	assert.equal(result.state.scenarios[0]?.status, "draft");
 	assert.equal(result.state.revision, state.revision);
 	assert.deepEqual(result.state.committed, committedBefore);
 	assert.deepEqual(
-		result.state.scenario?.schedule,
-		state.scenario?.schedule,
+		result.state.scenarios[0]?.schedule,
+		state.scenarios[0]?.schedule,
 		"the draft schedule survives a rejection",
 	);
 	assert.deepEqual(result.rejections, []);
@@ -332,7 +346,8 @@ test("reducer: reset_sandbox deep-equals createInitialState() after a commit", (
 	assert.deepEqual(reset, createInitialState());
 	assert.equal(reset.revision, 1);
 	assert.equal(reset.status, "committed");
-	assert.equal(reset.scenario, null);
+	assert.deepEqual(reset.scenarios, []);
+	assert.equal(reset.activeScenarioId, null);
 	assert.notEqual(
 		reset.committed.schedule,
 		createInitialState().committed.schedule,
@@ -398,7 +413,7 @@ test("reducer: a full two-cycle flow replays identically", () => {
 	assert.deepEqual(first, second);
 	assert.equal(first.state.status, "committed");
 	assert.equal(first.state.revision, 3);
-	assert.equal(first.state.scenario, null);
+	assert.deepEqual(first.state.scenarios, []);
 	assert.deepEqual(
 		first.log.filter((entry) => entry.includes("ILLEGAL_IN_STATUS")),
 		[],

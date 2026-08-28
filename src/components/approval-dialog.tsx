@@ -1,4 +1,5 @@
 import { diffAgainstBaseline } from "../domain/diff";
+import { reviewScenario } from "../domain/selectors";
 import {
 	useScenarioSnapshot,
 	useScenarioStore,
@@ -16,7 +17,7 @@ function signed(value: number): string {
 export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 	const state = useScenarioSnapshot();
 	const { dispatchCommand } = useScenarioStore();
-	const scenario = state.status === "in_review" ? state.scenario : null;
+	const scenario = state.status === "in_review" ? reviewScenario(state) : null;
 	const comparison = scenario
 		? diffAgainstBaseline(scenario, state.committed)
 		: null;

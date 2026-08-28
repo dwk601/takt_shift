@@ -1,4 +1,6 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { activeScenario } from "../domain/selectors";
 import type { Violation } from "../domain/types";
 import { useReviewBoundary } from "../routes/__root";
 import { useScenarioSnapshot } from "../state/scenario-context";
@@ -33,7 +35,8 @@ export function SandboxPage() {
 		boundExhausted: boolean;
 	} | null>(null);
 	const [authRequired, setAuthRequired] = useState(false);
-	const currentSchedule = state.scenario?.schedule ?? state.committed.schedule;
+	const scenario = activeScenario(state);
+	const currentSchedule = scenario?.schedule ?? state.committed.schedule;
 
 	useEffect(() => {
 		setInReview(state.status === "in_review");
@@ -157,31 +160,56 @@ export function SandboxPage() {
 					</div>
 				</header>
 
-				<div className="space-y-8 border-t border-line pt-8 lg:space-y-9">
-					<FactoryInspector state={state} />
-					<Controls onCommandResult={handleCommandResult} />
-					<ViolationList violations={lastRejections} />
-					{lastOptimization && (
-						<section
-							aria-live="polite"
-							className="border-t border-line py-4 text-sm text-fg-muted"
-						>
-							<p className="font-extrabold">
-								{lastOptimization.improved
-									? "Optimizer found a feasible improvement."
-									: "Optimizer found no feasible improvement; the draft is unchanged."}
-							</p>
-							{lastOptimization.boundExhausted && (
-								<p className="mt-1">
-									The bounded search stopped after reaching its candidate limit.
+				{scenario ? (
+					<div className="space-y-8 border-t border-line pt-8 lg:space-y-9">
+						<FactoryInspector state={state} />
+						<Controls onCommandResult={handleCommandResult} />
+						<ViolationList violations={lastRejections} />
+						{lastOptimization && (
+							<section
+								aria-live="polite"
+								className="border-t border-line py-4 text-sm text-fg-muted"
+							>
+								<p className="font-extrabold">
+									{lastOptimization.improved
+										? "Optimizer found a feasible improvement."
+										: "Optimizer found no feasible improvement; the draft is unchanged."}
 								</p>
-							)}
-						</section>
-					)}
-					<ScenarioBoard state={state} onCommandResult={handleCommandResult} />
-					<KpiPanel schedule={currentSchedule} />
-					<ComparisonView state={state} />
-				</div>
+								{lastOptimization.boundExhausted && (
+									<p className="mt-1">
+										The bounded search stopped after reaching its candidate
+										limit.
+									</p>
+								)}
+							</section>
+						)}
+						<ScenarioBoard
+							scenario={scenario}
+							canEdit={state.status === "draft"}
+							onCommandResult={handleCommandResult}
+						/>
+						<KpiPanel schedule={currentSchedule} />
+						<ComparisonView scenario={scenario} baseline={state.committed} />
+					</div>
+				) : (
+					<section className="border-t border-line pt-8">
+						<div className="rounded border border-line bg-surface p-6 sm:p-8">
+							<h2 className="text-xl font-semibold text-fg">
+								No scenario selected
+							</h2>
+							<p className="mt-2 max-w-xl text-sm leading-6 text-fg-muted">
+								Choose a draft from the scenario workspace to inspect and edit
+								its schedule.
+							</p>
+							<Link
+								className="mt-5 inline-flex rounded border border-line bg-surface-raised px-4 py-2.5 text-sm font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
+								to="/scenarios"
+							>
+								Open scenarios
+							</Link>
+						</div>
+					</section>
+				)}
 			</main>
 			<ApprovalDialog onCommandResult={handleCommandResult} />
 		</>

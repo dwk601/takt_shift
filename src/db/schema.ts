@@ -5,5 +5,7 @@ export const sandboxes = sqliteTable("sandboxes", {
 	status: text("status").notNull(),
 	revision: integer("revision").notNull(),
 	committedJson: text("committed_json").notNull(),
-	scenarioJson: text("scenario_json"),
+	revisionsJson: text("revisions_json").notNull(),
+	scenariosJson: text("scenarios_json").notNull(),
+	activeScenarioId: text("active_scenario_id"),
 });

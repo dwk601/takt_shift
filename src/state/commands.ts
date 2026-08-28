@@ -4,8 +4,25 @@ export type CreateScenarioCommand = {
 	label: string;
 };
 
+export type SelectScenarioCommand = {
+	type: "select_scenario";
+	scenarioId: string | null;
+};
+
+export type RenameScenarioCommand = {
+	type: "rename_scenario";
+	scenarioId: string;
+	label: string;
+};
+
+export type DeleteScenarioCommand = {
+	type: "delete_scenario";
+	scenarioId: string;
+};
+
 export type MoveOrderCommand = {
 	type: "move_order";
+	scenarioId: string;
 	orderId: string;
 	machineId: string;
 	beforeOrderId: string | null;
@@ -13,10 +30,12 @@ export type MoveOrderCommand = {
 
 export type OptimizeScenarioCommand = {
 	type: "optimize_scenario";
+	scenarioId: string;
 };
 
 export type RequestReviewCommand = {
 	type: "request_review";
+	scenarioId: string;
 };
 
 export type RejectReviewCommand = {
@@ -34,6 +53,9 @@ export type ResetSandboxCommand = {
 
 export type Command =
 	| CreateScenarioCommand
+	| SelectScenarioCommand
+	| RenameScenarioCommand
+	| DeleteScenarioCommand
 	| MoveOrderCommand
 	| OptimizeScenarioCommand
 	| RequestReviewCommand

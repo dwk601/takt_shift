@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import { diffAgainstBaseline } from "../domain/diff";
 import { factoryFixture } from "../domain/fixture";
 import { computeKpis } from "../domain/kpi";
-import type {
-	SandboxState,
-	Scenario,
-	Violation,
-	ViolationCode,
+import { activeScenario, asScenario, isStale } from "../domain/selectors";
+import {
+	MAX_SCENARIOS,
+	type SandboxState,
+	type Scenario,
+	type Violation,
+	type ViolationCode,
 } from "../domain/types";
 import { authClient } from "../lib/auth-client";
 import type { Command } from "../state/commands";
@@ -39,9 +41,25 @@ const createScenarioInputSchema = {
 	additionalProperties: false,
 } as const;
 
+const selectScenarioInputSchema = {
+	type: "object",
+	properties: {
+		scenarioId: {
+			type: ["string", "null"],
+			description: "Stable scenario id to select, or null to deselect.",
+		},
+	},
+	required: ["scenarioId"],
+	additionalProperties: false,
+} as const;
+
 const moveOrderInputSchema = {
 	type: "object",
 	properties: {
+		scenarioId: {
+			type: "string",
+			description: "The currently selected scenario id.",
+		},
 		orderId: {
 			type: "string",
 			description: "Stable order id, such as DOT-101.",
@@ -55,7 +73,19 @@ const moveOrderInputSchema = {
 			description: "Stable order id to insert before, or null to append.",
 		},
 	},
-	required: ["orderId", "machineId", "beforeOrderId"],
+	required: ["scenarioId", "orderId", "machineId", "beforeOrderId"],
+	additionalProperties: false,
+} as const;
+
+const scenarioTargetInputSchema = {
+	type: "object",
+	properties: {
+		scenarioId: {
+			type: "string",
+			description: "The currently selected scenario id.",
+		},
+	},
+	required: ["scenarioId"],
 	additionalProperties: false,
 } as const;
 
@@ -124,22 +154,14 @@ function parseBeforeOrderId(
 }
 
 function currentScenario(state: SandboxState): Scenario {
-	return (
-		state.scenario ?? {
-			id: "committed-view",
-			label: "Committed view",
-			status: "committed",
-			branchedFromRevision: state.revision,
-			schedule: state.committed.schedule,
-		}
-	);
+	return activeScenario(state) ?? asScenario(state.committed, state.revision);
 }
 
 function AlwaysTools() {
 	useWebMCP({
 		name: "list_factory",
 		description:
-			"Read the static synthetic factory catalog. Protected orders cannot move; total overtime is capped at 360 minutes.",
+			"Read the static synthetic factory catalog. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
 		inputSchema: emptyInputSchema,
 		execute: () =>
 			serialize({
@@ -161,7 +183,7 @@ function AuthenticatedReadTools() {
 		{
 			name: "get_scenario",
 			description:
-				"Read the current schedule or committed view by stable ids. Protected orders cannot move; total overtime is capped at 360 minutes.",
+				"Read the currently selected schedule or committed view by stable ids. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
 			inputSchema: emptyInputSchema,
 			execute: () => {
 				const state = getState();
@@ -169,7 +191,8 @@ function AuthenticatedReadTools() {
 				return serialize({
 					status: state.status,
 					revision: state.revision,
-					scenario: state.scenario,
+					activeScenarioId: state.activeScenarioId,
+					scenario,
 					schedule: scenario.schedule,
 				});
 			},
@@ -181,7 +204,7 @@ function AuthenticatedReadTools() {
 		{
 			name: "compare_to_baseline",
 			description:
-				"Compare the current schedule with the committed revision and return KPI deltas and order changes. Protected orders cannot move; total overtime is capped at 360 minutes.",
+				"Compare the current schedule with the committed revision and return KPI deltas and order changes. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
 			inputSchema: emptyInputSchema,
 			execute: () => {
 				const state = getState();
@@ -197,17 +220,66 @@ function AuthenticatedReadTools() {
 		[getState],
 	);
 
+	useWebMCP(
+		{
+			name: "list_scenarios",
+			description:
+				"List the user's isolated scenarios and the active selection. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
+			inputSchema: emptyInputSchema,
+			execute: () => {
+				const state = getState();
+				return serialize({
+					activeScenarioId: state.activeScenarioId,
+					scenarios: state.scenarios.map((scenario) => ({
+						id: scenario.id,
+						label: scenario.label,
+						status: scenario.status,
+						branchedFromRevision: scenario.branchedFromRevision,
+						stale: isStale(scenario, state),
+						placementCount: scenario.schedule.placements.length,
+					})),
+				});
+			},
+		},
+		[getState],
+	);
+
+	useWebMCP(
+		{
+			name: "list_revisions",
+			description:
+				"List retained committed revisions with KPI summaries, newest first. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
+			inputSchema: emptyInputSchema,
+			execute: () => {
+				const state = getState();
+				return serialize({
+					currentRevision: state.revision,
+					revisions: state.revisions
+						.slice()
+						.reverse()
+						.map((revision) => ({
+							number: revision.number,
+							current: revision.number === state.revision,
+							kpis: computeKpis(revision.schedule),
+						})),
+					retention: "Only the newest 25 committed revisions are retained.",
+				});
+			},
+		},
+		[getState],
+	);
+
 	return null;
 }
 
-function CommittedTools() {
-	const { dispatchCommand, getState } = useScenarioStore();
+function CreateScenarioTool() {
+	const { dispatchCommand } = useScenarioStore();
 
 	useWebMCP(
 		{
 			name: "create_scenario",
 			description:
-				"Create an isolated draft from the current committed schedule using a scenario id and label. Protected orders cannot move; total overtime is capped at 360 minutes.",
+				"Create an isolated draft from the current committed schedule using a scenario id and label. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
 			inputSchema: createScenarioInputSchema,
 			execute: async (input) => {
 				const scenarioId = parseString(input.scenarioId);
@@ -226,33 +298,65 @@ function CommittedTools() {
 				return commandResult(await dispatchCommand(command));
 			},
 		},
-		[dispatchCommand, getState],
+		[dispatchCommand],
+	);
+
+	return null;
+}
+
+function SelectScenarioTool() {
+	const { dispatchCommand } = useScenarioStore();
+
+	useWebMCP(
+		{
+			name: "select_scenario",
+			description:
+				"Select an isolated scenario by id; null deselects it and returns the committed view. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
+			inputSchema: selectScenarioInputSchema,
+			execute: async (input) => {
+				const scenarioId = input.scenarioId;
+				if (scenarioId !== null && !parseString(scenarioId)) {
+					return rejection(
+						"INVALID_INPUT",
+						"scenarioId must be a non-empty string or null.",
+					);
+				}
+				const command: Command = {
+					type: "select_scenario",
+					scenarioId,
+				};
+				return commandResult(await dispatchCommand(command));
+			},
+		},
+		[dispatchCommand],
 	);
 
 	return null;
 }
 
 function DraftTools() {
-	const { dispatchCommand, getState } = useScenarioStore();
+	const { dispatchCommand } = useScenarioStore();
 
 	useWebMCP(
 		{
 			name: "move_order",
 			description:
-				"Move an order by stable order and machine ids; null beforeOrderId appends. Protected orders cannot move; total overtime is capped at 360 minutes.",
+				"Move an order in the currently selected scenario; null beforeOrderId appends. The scenarioId must be the currently selected scenario; SCENARIO_NOT_ACTIVE means state moved underneath the caller. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
 			inputSchema: moveOrderInputSchema,
 			execute: async (input) => {
+				const scenarioId = parseString(input.scenarioId);
 				const orderId = parseString(input.orderId);
 				const machineId = parseString(input.machineId);
 				const before = parseBeforeOrderId(input.beforeOrderId);
-				if (!orderId || !machineId || !before.valid) {
+				if (!scenarioId || !orderId || !machineId || !before.valid) {
 					return rejection(
 						"INVALID_INPUT",
-						"orderId and machineId must be strings; beforeOrderId must be a string or null.",
+						"scenarioId, orderId, and machineId must be strings; beforeOrderId must be a string or null.",
 					);
 				}
 				const command: Command = {
 					type: "move_order",
+					scenarioId,
 					orderId,
 					machineId,
 					beforeOrderId: before.value,
@@ -260,31 +364,51 @@ function DraftTools() {
 				return commandResult(await dispatchCommand(command));
 			},
 		},
-		[dispatchCommand, getState],
+		[dispatchCommand],
 	);
 
 	useWebMCP(
 		{
 			name: "optimize_scenario",
 			description:
-				"Deterministically optimize the draft around protected placements. Protected orders cannot move; total overtime is capped at 360 minutes.",
-			inputSchema: emptyInputSchema,
-			execute: async () =>
-				commandResult(await dispatchCommand({ type: "optimize_scenario" })),
+				"Deterministically optimize the currently selected draft. The scenarioId must be the currently selected scenario; SCENARIO_NOT_ACTIVE means state moved underneath the caller. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
+			inputSchema: scenarioTargetInputSchema,
+			execute: async (input) => {
+				const scenarioId = parseString(input.scenarioId);
+				if (!scenarioId) {
+					return rejection(
+						"INVALID_INPUT",
+						"scenarioId must be a non-empty string.",
+					);
+				}
+				return commandResult(
+					await dispatchCommand({ type: "optimize_scenario", scenarioId }),
+				);
+			},
 		},
-		[dispatchCommand, getState],
+		[dispatchCommand],
 	);
 
 	useWebMCP(
 		{
 			name: "request_review",
 			description:
-				"Ask for human review of the valid draft. Protected orders cannot move; total overtime is capped at 360 minutes; requesting review is not committing and a human must decide.",
-			inputSchema: emptyInputSchema,
-			execute: async () =>
-				commandResult(await dispatchCommand({ type: "request_review" })),
+				"Request human review for the currently selected valid draft. The scenarioId must be the currently selected scenario; SCENARIO_NOT_ACTIVE means state moved underneath the caller. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
+			inputSchema: scenarioTargetInputSchema,
+			execute: async (input) => {
+				const scenarioId = parseString(input.scenarioId);
+				if (!scenarioId) {
+					return rejection(
+						"INVALID_INPUT",
+						"scenarioId must be a non-empty string.",
+					);
+				}
+				return commandResult(
+					await dispatchCommand({ type: "request_review", scenarioId }),
+				);
+			},
 		},
-		[dispatchCommand, getState],
+		[dispatchCommand],
 	);
 
 	return null;
@@ -296,7 +420,11 @@ function AuthenticatedTools() {
 	return (
 		<>
 			<AuthenticatedReadTools />
-			{state.status === "committed" && <CommittedTools />}
+			{state.status !== "in_review" &&
+				state.scenarios.length < MAX_SCENARIOS && <CreateScenarioTool />}
+			{state.status !== "in_review" && state.scenarios.length > 0 && (
+				<SelectScenarioTool />
+			)}
 			{state.status === "draft" && <DraftTools />}
 		</>
 	);

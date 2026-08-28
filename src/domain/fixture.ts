@@ -208,14 +208,21 @@ export function cloneSchedule(schedule: Schedule): Schedule {
 	return cloneJson(schedule);
 }
 
+function cloneRevision(revision: Revision): Revision {
+	return {
+		number: revision.number,
+		schedule: cloneSchedule(revision.schedule),
+	};
+}
+
 export function createInitialState(): SandboxState {
+	const baseline = cloneRevision(FACTORY_FIXTURE.baseline);
 	return {
 		status: "committed",
-		revision: 1,
-		committed: {
-			number: 1,
-			schedule: cloneSchedule(baselineSchedule),
-		},
-		scenario: null,
+		revision: baseline.number,
+		committed: cloneRevision(baseline),
+		revisions: [cloneRevision(baseline)],
+		scenarios: [],
+		activeScenarioId: null,
 	};
 }

@@ -3,6 +3,9 @@ import type { Command } from "../state/commands";
 
 const COMMAND_TYPES = [
 	"create_scenario",
+	"select_scenario",
+	"rename_scenario",
+	"delete_scenario",
 	"move_order",
 	"optimize_scenario",
 	"request_review",
@@ -40,6 +43,10 @@ function hasOnlyKeys(record: InputRecord, keys: readonly string[]): boolean {
 function nonEmptyString(record: InputRecord, key: string): string | null {
 	const value = record[key];
 	return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+function isNullableNonEmptyString(value: unknown): value is string | null {
+	return value === null || (typeof value === "string" && value.trim() !== "");
 }
 
 function rejectTenantKeys(record: InputRecord): CommandValidationResult | null {
@@ -83,23 +90,86 @@ export function validateCommand(input: unknown): CommandValidationResult {
 			if (!scenarioId || !label) {
 				return invalid("scenarioId and label must be non-empty strings.");
 			}
+			if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(scenarioId)) {
+				return invalid(
+					"scenarioId must start with a letter or number and contain only letters, numbers, underscores, or hyphens.",
+				);
+			}
+			if (label.trim().length > 80) {
+				return invalid("label must be at most 80 characters after trimming.");
+			}
 			return {
 				ok: true,
 				command: { type: input.type, scenarioId, label },
 			};
 		}
 
+		case "select_scenario": {
+			if (!hasOnlyKeys(input, ["type", "scenarioId"])) {
+				return invalid("select_scenario contains an unknown field.");
+			}
+			const scenarioId = input.scenarioId;
+			if (!isNullableNonEmptyString(scenarioId)) {
+				return invalid("scenarioId must be a non-empty string or null.");
+			}
+			return {
+				ok: true,
+				command: { type: input.type, scenarioId },
+			};
+		}
+
+		case "rename_scenario": {
+			if (!hasOnlyKeys(input, ["type", "scenarioId", "label"])) {
+				return invalid("rename_scenario contains an unknown field.");
+			}
+			const scenarioId = nonEmptyString(input, "scenarioId");
+			const label = nonEmptyString(input, "label");
+			if (!scenarioId || !label) {
+				return invalid("scenarioId and label must be non-empty strings.");
+			}
+			if (label.trim().length > 80) {
+				return invalid("label must be at most 80 characters after trimming.");
+			}
+			return {
+				ok: true,
+				command: { type: input.type, scenarioId, label },
+			};
+		}
+
+		case "delete_scenario": {
+			if (!hasOnlyKeys(input, ["type", "scenarioId"])) {
+				return invalid("delete_scenario contains an unknown field.");
+			}
+			const scenarioId = nonEmptyString(input, "scenarioId");
+			if (!scenarioId) {
+				return invalid("scenarioId must be a non-empty string.");
+			}
+			return {
+				ok: true,
+				command: { type: input.type, scenarioId },
+			};
+		}
+
 		case "move_order": {
 			if (
-				!hasOnlyKeys(input, ["type", "orderId", "machineId", "beforeOrderId"])
+				!hasOnlyKeys(input, [
+					"type",
+					"scenarioId",
+					"orderId",
+					"machineId",
+					"beforeOrderId",
+				])
 			) {
 				return invalid("move_order contains an unknown field.");
 			}
+			const scenarioId = nonEmptyString(input, "scenarioId");
 			const orderId = nonEmptyString(input, "orderId");
 			const machineId = nonEmptyString(input, "machineId");
 			const beforeOrderId = input.beforeOrderId;
-			if (!orderId || !machineId) {
-				return invalid("orderId and machineId must be non-empty strings.");
+			if (!scenarioId || !orderId || !machineId) {
+				return invalid(
+					"scenarioId, orderId, and machineId must be non-empty strings.",
+				);
 			}
 			if (
 				beforeOrderId !== null &&
@@ -109,12 +179,28 @@ export function validateCommand(input: unknown): CommandValidationResult {
 			}
 			return {
 				ok: true,
-				command: { type: input.type, orderId, machineId, beforeOrderId },
+				command: {
+					type: input.type,
+					scenarioId,
+					orderId,
+					machineId,
+					beforeOrderId,
+				},
 			};
 		}
 
 		case "optimize_scenario":
-		case "request_review":
+		case "request_review": {
+			if (!hasOnlyKeys(input, ["type", "scenarioId"])) {
+				return invalid(`${input.type} contains an unknown field.`);
+			}
+			const scenarioId = nonEmptyString(input, "scenarioId");
+			if (!scenarioId) {
+				return invalid("scenarioId must be a non-empty string.");
+			}
+			return { ok: true, command: { type: input.type, scenarioId } };
+		}
+
 		case "approve_and_commit":
 		case "reset_sandbox":
 			if (!hasOnlyKeys(input, ["type"])) {

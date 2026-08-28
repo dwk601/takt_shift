@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
 	useScenarioSnapshot,
 	useScenarioStore,
@@ -18,10 +17,7 @@ const quietButtonClass = `${buttonBaseClass} border-transparent bg-transparent t
 export function Controls({ onCommandResult }: ControlsProps) {
 	const state = useScenarioSnapshot();
 	const { dispatchCommand } = useScenarioStore();
-	const [scenarioId, setScenarioId] = useState("sandbox-1");
-	const [label, setLabel] = useState("Balanced paint run");
-	const createScenarioClass =
-		state.status === "committed" ? primaryButtonClass : quietButtonClass;
+	const activeScenarioId = state.activeScenarioId;
 	const resetScenarioClass =
 		state.status === "committed" ? secondaryButtonClass : quietButtonClass;
 	const optimizeScenarioClass =
@@ -45,57 +41,16 @@ export function Controls({ onCommandResult }: ControlsProps) {
 				</p>
 			</div>
 
-			<div className="mt-5 grid grid-cols-1 gap-3 lg:grid-cols-[1fr_1fr_auto_auto] lg:items-end">
-				<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
-					Scenario id
-					<input
-						className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-fg outline-hidden focus-visible:ring-2 focus-visible:ring-accent ui-transition"
-						disabled={state.status !== "committed"}
-						value={scenarioId}
-						onChange={(event) => setScenarioId(event.target.value)}
-					/>
-				</label>
-				<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
-					Label
-					<input
-						className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-fg outline-hidden focus-visible:ring-2 focus-visible:ring-accent ui-transition"
-						disabled={state.status !== "committed"}
-						value={label}
-						onChange={(event) => setLabel(event.target.value)}
-					/>
-				</label>
-				<button
-					className={createScenarioClass}
-					disabled={state.status !== "committed" || scenarioId.trim() === ""}
-					onClick={() => {
-						void dispatch({
-							type: "create_scenario",
-							scenarioId: scenarioId.trim(),
-							label,
-						});
-					}}
-					type="button"
-				>
-					Create scenario
-				</button>
-				<button
-					className={resetScenarioClass}
-					disabled={state.status === "in_review"}
-					onClick={() => {
-						void dispatch({ type: "reset_sandbox" });
-					}}
-					type="button"
-				>
-					Reset sandbox
-				</button>
-			</div>
-
-			<div className="mt-4 flex flex-wrap gap-3">
+			<div className="mt-5 flex flex-wrap gap-3">
 				<button
 					className={optimizeScenarioClass}
 					disabled={state.status !== "draft"}
 					onClick={() => {
-						void dispatch({ type: "optimize_scenario" });
+						if (!activeScenarioId) return;
+						void dispatch({
+							type: "optimize_scenario",
+							scenarioId: activeScenarioId,
+						});
 					}}
 					type="button"
 				>
@@ -105,7 +60,11 @@ export function Controls({ onCommandResult }: ControlsProps) {
 					className={requestReviewClass}
 					disabled={state.status !== "draft"}
 					onClick={() => {
-						void dispatch({ type: "request_review" });
+						if (!activeScenarioId) return;
+						void dispatch({
+							type: "request_review",
+							scenarioId: activeScenarioId,
+						});
 					}}
 					type="button"
 				>
@@ -123,6 +82,16 @@ export function Controls({ onCommandResult }: ControlsProps) {
 					type="button"
 				>
 					Reject review
+				</button>
+				<button
+					className={resetScenarioClass}
+					disabled={state.status === "in_review"}
+					onClick={() => {
+						void dispatch({ type: "reset_sandbox" });
+					}}
+					type="button"
+				>
+					Reset sandbox
 				</button>
 			</div>
 		</section>

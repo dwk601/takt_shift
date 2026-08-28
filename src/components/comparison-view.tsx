@@ -1,9 +1,10 @@
 import { Check } from "lucide-react";
 import { diffAgainstBaseline } from "../domain/diff";
-import type { SandboxState } from "../domain/types";
+import type { Revision, Scenario } from "../domain/types";
 
 interface ComparisonViewProps {
-	state: SandboxState;
+	scenario: Scenario;
+	baseline: Revision;
 }
 
 const KPI_LABELS = [
@@ -34,10 +35,9 @@ function deltaTone(key: KpiKey, delta: number): string {
 	return improved ? "text-ok" : "text-danger";
 }
 
-export function ComparisonView({ state }: ComparisonViewProps) {
-	if (!state.scenario || state.status === "committed") return null;
+export function ComparisonView({ scenario, baseline }: ComparisonViewProps) {
+	const comparison = diffAgainstBaseline(scenario, baseline);
 
-	const comparison = diffAgainstBaseline(state.scenario, state.committed);
 	return (
 		<section className="font-sans text-fg">
 			<div className="flex flex-wrap items-end justify-between gap-3">
@@ -45,7 +45,7 @@ export function ComparisonView({ state }: ComparisonViewProps) {
 				<p className="text-right text-xs text-fg-muted">
 					Branched from revision{" "}
 					<span className="font-mono tabular-nums">
-						{state.scenario.branchedFromRevision}
+						{scenario.branchedFromRevision}
 					</span>
 				</p>
 			</div>

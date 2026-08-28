@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { createContext, useContext, useState } from "react";
+import { AppNav } from "../components/app-nav";
 import { AppStatus } from "../components/app-status";
 import HeaderUser from "../integrations/auth/header-user";
 import { THEME_INIT_SCRIPT } from "../lib/theme";
@@ -86,9 +87,10 @@ function RootDocument({ children }: { children: ReactNode }) {
 				<ReviewBoundaryContext.Provider value={{ setInReview }}>
 					<header
 						aria-hidden={inReview}
-						className="mx-auto flex w-full max-w-[1200px] justify-end px-4 py-3 md:px-6 lg:px-8"
+						className="mx-auto flex w-full max-w-[1200px] justify-between gap-4 px-4 py-3 md:px-6 lg:px-8"
 						inert={inReview}
 					>
+						<AppNav />
 						<HeaderUser />
 					</header>
 					{children}

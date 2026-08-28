@@ -37,7 +37,9 @@ export function draftState(schedule: Schedule): SandboxState {
 		status: "draft",
 		revision: 1,
 		committed: { number: 1, schedule: clone(baselineSchedule) },
-		scenario: draftScenario(schedule),
+		revisions: [{ number: 1, schedule: clone(baselineSchedule) }],
+		scenarios: [draftScenario(schedule)],
+		activeScenarioId: "sandbox-1",
 	};
 }
 

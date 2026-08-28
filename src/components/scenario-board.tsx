@@ -1,12 +1,14 @@
-import { Lock } from "lucide-react";
+import type { FormEvent } from "react";
 import { useState } from "react";
 import { factoryFixture } from "../domain/fixture";
-import type { SandboxState } from "../domain/types";
+import type { Scenario } from "../domain/types";
 import { useScenarioStore } from "../state/scenario-context";
 import type { ScenarioDispatchResult } from "../state/scenario-store";
+import { ScheduleBoard } from "./schedule-board";
 
 interface ScenarioBoardProps {
-	state: SandboxState;
+	scenario: Scenario;
+	canEdit: boolean;
 	onCommandResult: (result: ScenarioDispatchResult) => void;
 }
 
@@ -22,25 +24,28 @@ function comparePlacements(
 	return left.endMinute - right.endMinute;
 }
 
-export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
+export function ScenarioBoard({
+	scenario,
+	canEdit,
+	onCommandResult,
+}: ScenarioBoardProps) {
 	const { dispatchCommand } = useScenarioStore();
-	const schedule = state.scenario?.schedule ?? state.committed.schedule;
 	const [selectedOrderId, setSelectedOrderId] = useState("DOT-101");
 	const [targetMachineId, setTargetMachineId] = useState("LINE-A");
 	const [beforeOrderId, setBeforeOrderId] = useState("");
 	const selectedOrder = factoryFixture.orders.find(
 		(order) => order.id === selectedOrderId,
 	);
-	const targetSequence = schedule.placements
+	const targetSequence = scenario.schedule.placements
 		.filter((placement) => placement.machineId === targetMachineId)
 		.slice()
 		.sort(comparePlacements);
-	const canEdit = state.status === "draft";
 
-	async function moveSelectedOrder(event: React.FormEvent<HTMLFormElement>) {
+	async function moveSelectedOrder(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const result = await dispatchCommand({
 			type: "move_order",
+			scenarioId: scenario.id,
 			orderId: selectedOrderId,
 			machineId: targetMachineId,
 			beforeOrderId: beforeOrderId || null,
@@ -49,94 +54,8 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 	}
 
 	return (
-		<section className="border-t border-line pt-6">
-			<div className="flex flex-wrap items-end justify-between gap-4">
-				<div>
-					<h2 className="text-xl font-semibold tracking-tight text-fg">
-						Line-by-line sequence
-					</h2>
-				</div>
-				<span className="rounded-sm border border-line bg-surface-raised px-2 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-fg-muted">
-					{state.status.replace("_", " ")}
-				</span>
-			</div>
-
-			<div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-3">
-				{factoryFixture.machines.map((machine) => {
-					const sequence = schedule.placements
-						.filter((placement) => placement.machineId === machine.id)
-						.slice()
-						.sort(comparePlacements);
-					return (
-						<div
-							className="overflow-hidden border border-line rounded bg-surface"
-							key={machine.id}
-						>
-							<div className="flex items-center justify-between border-b border-line bg-surface-raised px-4 py-3">
-								<div>
-									<p className="font-semibold text-fg">{machine.name}</p>
-									<p className="font-mono text-xs tabular-nums text-fg-muted">
-										{machine.id}
-									</p>
-								</div>
-								<p className="text-xs text-fg-muted">
-									<span className="font-mono tabular-nums">
-										{sequence.length}
-									</span>{" "}
-									orders
-								</p>
-							</div>
-							{sequence.length > 0 ? (
-								<ol>
-									{sequence.map((placement, index) => {
-										const order = factoryFixture.orders.find(
-											(candidate) => candidate.id === placement.orderId,
-										);
-										return (
-											<li
-												className="flex gap-3 border-b border-line px-4 py-3 last:border-b-0"
-												key={placement.orderId}
-											>
-												<span className="w-5 shrink-0 pt-0.5 text-right font-mono text-xs tabular-nums text-fg-muted">
-													{index + 1}
-												</span>
-												<div className="min-w-0 flex-1">
-													<div className="flex flex-wrap items-center gap-2">
-														<p className="font-mono font-semibold tabular-nums text-fg">
-															{placement.orderId}
-														</p>
-														{order?.protected && (
-															<span className="inline-flex items-center gap-1 rounded-sm border border-warn/40 bg-warn/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-warn">
-																<Lock
-																	aria-hidden="true"
-																	size={12}
-																	strokeWidth={1.5}
-																/>
-																Locked
-															</span>
-														)}
-													</div>
-													<p className="mt-1 text-xs capitalize text-fg-muted">
-														{order?.color ?? "unknown"} ·{" "}
-														<span className="font-mono tabular-nums">
-															{placement.startMinute}-{placement.endMinute}
-														</span>{" "}
-														min
-													</p>
-												</div>
-											</li>
-										);
-									})}
-								</ol>
-							) : (
-								<p className="px-4 py-4 text-sm text-fg-muted">
-									No orders on this line
-								</p>
-							)}
-						</div>
-					);
-				})}
-			</div>
+		<>
+			<ScheduleBoard schedule={scenario.schedule} />
 
 			<form
 				className="mt-5 border-t border-line pt-5"
@@ -211,6 +130,6 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 					</button>
 				</div>
 			</form>
-		</section>
+		</>
 	);
 }

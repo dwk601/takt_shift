@@ -17,7 +17,12 @@ import { ComparisonView } from "#/components/comparison-view";
 import { KpiPanel } from "#/components/kpi-panel";
 import { diffAgainstBaseline } from "#/domain/diff";
 import { computeKpis } from "#/domain/kpi";
-import type { Placement, SandboxState, Schedule } from "#/domain/types";
+import type {
+	Placement,
+	SandboxState,
+	Scenario,
+	Schedule,
+} from "#/domain/types";
 import { run, test } from "./harness";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -91,22 +96,29 @@ function stateOf(
 	scenarioSchedule: Schedule,
 	status: SandboxState["status"] = "draft",
 ): SandboxState {
+	const scenario: Scenario = {
+		id: "sandbox-1",
+		label: "Verify scenario",
+		status: status === "committed" ? "committed" : status,
+		branchedFromRevision: 1,
+		schedule: scenarioSchedule,
+	};
 	return {
 		status,
 		revision: 1,
 		committed: { number: 1, schedule: committedSchedule },
-		scenario: {
-			id: "sandbox-1",
-			label: "Verify scenario",
-			status: status === "committed" ? "committed" : status,
-			branchedFromRevision: 1,
-			schedule: scenarioSchedule,
-		},
+		revisions: [{ number: 1, schedule: committedSchedule }],
+		scenarios: [scenario],
+		activeScenarioId: "sandbox-1",
 	};
 }
 
 function renderComparison(state: SandboxState): string {
-	return renderToStaticMarkup(createElement(ComparisonView, { state }));
+	const scenario = state.scenarios[0];
+	if (!scenario || state.status === "committed") return "";
+	return renderToStaticMarkup(
+		createElement(ComparisonView, { scenario, baseline: state.committed }),
+	);
 }
 
 /** Markup for the 5-up metric row only, so the constraint block cannot leak tones. */
@@ -272,7 +284,8 @@ test("comparison-view: early-returns null when status is committed", () => {
 	);
 	const noScenario: SandboxState = {
 		...stateOf(LEAN_SCHEDULE, BUSY_SCHEDULE),
-		scenario: null,
+		scenarios: [],
+		activeScenarioId: null,
 	};
 	assert.equal(
 		renderComparison(noScenario),

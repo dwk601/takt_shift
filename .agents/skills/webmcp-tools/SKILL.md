@@ -27,7 +27,7 @@ The agent runs in the signed-in user's browser and inherits that Better Auth ses
 
 The agreed mutating + read set:
 
-`list_factory`, `get_scenario`, `compare_to_baseline`, `create_scenario`, `move_order`, `optimize_scenario`, `request_review`.
+`list_factory`, `get_scenario`, `compare_to_baseline`, `list_scenarios`, `list_revisions`, `create_scenario`, `select_scenario`, `move_order`, `optimize_scenario`, `request_review`.
 
 Do not add `approve`, `commit`, `confirm`, or `reset` as a tool name.
 
