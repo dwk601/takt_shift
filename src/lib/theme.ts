@@ -53,4 +53,4 @@ export function applyTheme(theme: Theme): void {
 	}
 }
 
-export const THEME_INIT_SCRIPT = `(()=>{try{const e="light",t="dark";let n=null;try{n=window.localStorage.getItem(${JSON.stringify(STORAGE_KEY)})}catch{}document.documentElement.dataset.theme=n===e||n===t?n:window.matchMedia("(prefers-color-scheme: dark)").matches?t:e}catch{}})()`;
+export const THEME_INIT_SCRIPT = `(()=>{try{let n=null;try{n=window.localStorage.getItem(${JSON.stringify(STORAGE_KEY)})}catch{}if(n==="light"||n==="dark")document.documentElement.dataset.theme=n}catch{}})()`;
