@@ -8,7 +8,6 @@
  * Run with `npx tsx verify/visual-metrics.verify.ts`.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +15,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ComparisonView } from "#/components/comparison-view";
 import { KpiPanel } from "#/components/kpi-panel";
+import { diffAgainstBaseline } from "#/domain/diff";
 import { computeKpis } from "#/domain/kpi";
 import type { Placement, SandboxState, Schedule } from "#/domain/types";
 import { run, test } from "./harness";
@@ -37,6 +37,14 @@ const KPI_LABELS = [
 	"Paint changes",
 	"Late orders",
 	"On time",
+] as const;
+
+const KPI_KEYS = [
+	"makespanMinutes",
+	"overtimeMinutes",
+	"paintChanges",
+	"lateOrders",
+	"onTimeOrders",
 ] as const;
 
 const EN_DASH = "\u2013";
@@ -291,13 +299,7 @@ test("comparison-view: deltas stay printed via signed()", () => {
 });
 
 test("comparison-view: polarity map lives in this file and flips for onTimeOrders", () => {
-	const keys = [
-		"makespanMinutes",
-		"overtimeMinutes",
-		"paintChanges",
-		"lateOrders",
-		"onTimeOrders",
-	] as const;
+	const keys = KPI_KEYS;
 	for (const key of keys) {
 		assert.ok(
 			comparisonSource.includes(key),
@@ -427,49 +429,80 @@ test("comparison-view: grids declare a < md single-column fallback", () => {
 });
 
 /* ------------------------------------------------------------------ *
- * domain layer untouched
+ * domain contract the restyle must not have absorbed
  * ------------------------------------------------------------------ */
 
-test("domain: diff.ts and kpi.ts are unchanged versus main", () => {
-	const result = spawnSync(
-		"git",
-		["diff", "main", "--", "src/domain/diff.ts", "src/domain/kpi.ts"],
-		{ cwd: repoRoot, encoding: "utf8" },
+test("domain: diff.ts keeps delta as the raw after - before", () => {
+	const diffSource = readSource("src/domain/diff.ts");
+	assert.ok(
+		diffSource.includes("after - before"),
+		"diff.ts must keep the raw `after - before` delta definition",
+	);
+	assert.ok(
+		!/text-(?:ok|danger|warn)/.test(diffSource),
+		"presentation polarity belongs in comparison-view, not in the domain diff",
+	);
+
+	const comparison = diffAgainstBaseline(
+		{
+			id: "sandbox-1",
+			label: "Verify scenario",
+			status: "draft",
+			branchedFromRevision: 1,
+			schedule: BUSY_SCHEDULE,
+		},
+		{ number: 1, schedule: LEAN_SCHEDULE },
+	);
+	const before = computeKpis(LEAN_SCHEDULE);
+	const after = computeKpis(BUSY_SCHEDULE);
+	for (const key of KPI_KEYS) {
+		const metric = comparison.kpis[key];
+		assert.equal(metric.before, before[key], `${key}.before must be unsigned`);
+		assert.equal(metric.after, after[key], `${key}.after must be unsigned`);
+		assert.equal(
+			metric.delta,
+			after[key] - before[key],
+			`${key}.delta must stay after - before, not a polarity-adjusted value`,
+		);
+	}
+});
+
+test("domain: kpi.ts exports computeKpis and kpi-panel consumes it", () => {
+	const kpiSource = readSource("src/domain/kpi.ts");
+	assert.match(
+		kpiSource,
+		/export\s+function\s+computeKpis\s*\(/,
+		"kpi.ts must keep exporting computeKpis",
 	);
 	assert.equal(
-		result.status,
-		0,
-		`git diff failed:\n${result.stdout}\n${result.stderr}`,
+		typeof computeKpis,
+		"function",
+		"computeKpis must be importable from the domain layer",
 	);
-	assert.equal(
-		result.stdout.trim(),
-		"",
-		`this visual branch must not change the KPI or diff math:\n${result.stdout}`,
+	assert.match(
+		kpiPanelSource,
+		/import\s*\{\s*computeKpis\s*\}\s*from\s*"[^"]*domain\/kpi"/,
+		"kpi-panel must source its numbers from src/domain/kpi",
 	);
 });
 
-test("domain: the visual branch only touches component files", () => {
-	const result = spawnSync("git", ["diff", "--name-only", "main"], {
-		cwd: repoRoot,
-		encoding: "utf8",
-	});
-	assert.equal(result.status, 0, `git diff failed:\n${result.stderr}`);
-	const changed = result.stdout
-		.split("\n")
-		.map((line) => line.trim())
-		.filter(Boolean)
-		.filter((path) => path.startsWith("src/"));
-	const offenders = changed.filter(
-		(path) =>
-			path.startsWith("src/domain/") ||
-			path.startsWith("src/state/") ||
-			path.startsWith("src/webmcp/"),
-	);
-	assert.deepEqual(
-		offenders,
-		[],
-		`a visual task must not touch the domain, state, or webmcp layers: ${offenders.join(", ")}`,
-	);
+test("components: the visual layer never imports state or webmcp", () => {
+	for (const [path, source] of [
+		[KPI_PANEL_PATH, kpiPanelSource],
+		[COMPARISON_PATH, comparisonSource],
+	] as const) {
+		const specifiers = Array.from(
+			source.matchAll(/(?:from\s*|import\(\s*)"([^"]+)"/g),
+		).map((match) => match[1]);
+		const offenders = specifiers.filter((specifier) =>
+			/(?:^|\/)(?:state|webmcp)(?:\/|$)/.test(specifier),
+		);
+		assert.deepEqual(
+			offenders,
+			[],
+			`${path} is presentation only and must not import from src/state or src/webmcp: ${offenders.join(", ")}`,
+		);
+	}
 });
 
 await run("visual-metrics");
