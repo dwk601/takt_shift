@@ -10,7 +10,7 @@
  * so we never need a real DOM.
  */
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -34,6 +34,8 @@ const themePath = join(srcRoot, "lib/theme.ts");
 const rootRoutePath = join(srcRoot, "routes/__root.tsx");
 const togglePath = join(srcRoot, "components/theme-toggle.tsx");
 const pagePath = join(srcRoot, "components/sandbox-page.tsx");
+const appStatusPath = join(srcRoot, "components/app-status.tsx");
+const publicDir = join(repoRoot, "public");
 
 /** Body of a top-level `export function <name>` up to the next export. */
 function exportedFunction(source: string, name: string): string {
@@ -879,6 +881,136 @@ test("page: adding the toggle did not smuggle in dark: variants or state", () =>
 		source.includes("lib/theme"),
 		false,
 		"the page must not touch the theme helper directly; ThemeToggle owns that",
+	);
+});
+
+// ---------------------------------------------------------------------------
+// 11. Document identity and the fallback surfaces.
+//
+// The head is the first thing a browser paints and the last thing anyone
+// reviews; the 404 and error pages are the two screens most likely to be seen
+// unthemed. Both are locked here because both are theme-visible.
+// ---------------------------------------------------------------------------
+
+test("root: the description meta is the exact ship sentence", () => {
+	const root = read(rootRoutePath);
+	const descriptions = [
+		...root.matchAll(
+			/name:\s*"description",\s*content:\s*\n?\s*"([^"]*)"/g,
+		),
+	].map((match) => match[1]);
+	assert.deepEqual(
+		descriptions,
+		["A WebMCP production-scheduling sandbox with a human approval gate."],
+		"exactly one description meta must carry the shipped sentence verbatim",
+	);
+});
+
+test("root: the icon link resolves to a file that ships in public/", () => {
+	const root = read(rootRoutePath);
+	const icons = [
+		...root.matchAll(
+			/rel:\s*"((?:shortcut )?icon|apple-touch-icon)"[\s\S]{0,120}?href:\s*"([^"]+)"/g,
+		),
+	];
+	assert.ok(
+		icons.length > 0,
+		"__root.tsx must declare a favicon/icon link so the tab is not blank",
+	);
+	for (const [, rel, href] of icons) {
+		assert.ok(
+			href.startsWith("/"),
+			`the ${rel} href must be a root-relative public asset, got: ${href}`,
+		);
+		const asset = join(publicDir, href.replace(/^\//, ""));
+		assert.ok(
+			existsSync(asset),
+			`public${href} must exist or the ${rel} link 404s in production`,
+		);
+		assert.ok(
+			readFileSync(asset).byteLength > 0,
+			`public${href} must not be an empty placeholder`,
+		);
+	}
+	assert.ok(
+		existsSync(join(publicDir, "favicon.ico")),
+		"public/favicon.ico must exist; browsers request /favicon.ico unasked",
+	);
+});
+
+test("root: the 404 and error fallbacks render inside the themed shell", () => {
+	const root = read(rootRoutePath);
+	for (const [field, kind] of [
+		["notFoundComponent", "not-found"],
+		["errorComponent", "error"],
+	] as const) {
+		assert.ok(
+			new RegExp(`\\b${field}:[\\s\\S]{0,160}<AppStatus[^>]*kind="${kind}"`).test(
+				root,
+			),
+			`createRootRoute must wire ${field} to <AppStatus kind="${kind}" />`,
+		);
+	}
+	assert.ok(
+		/import\s*\{\s*AppStatus\s*\}\s*from\s*"[^"]*components\/app-status"/.test(
+			root,
+		),
+		"both fallbacks must share one AppStatus component",
+	);
+	assert.ok(
+		/\bshellComponent:\s*RootDocument/.test(root),
+		"the fallbacks must render inside RootDocument, which inlines the no-flash bootstrap",
+	);
+});
+
+test("status: the fallback pages paint from tokens, never from raw colours", () => {
+	const source = read(appStatusPath);
+	for (const token of ["bg-canvas", "text-fg", "border-line"]) {
+		assert.ok(
+			new RegExp(`(?:^|[\\s"])${token}(?:[\\s"]|$)`, "m").test(source),
+			`app-status.tsx must use the ${token} token`,
+		);
+	}
+	assert.deepEqual(
+		[...source.matchAll(/\bdark:[a-z[]/g)].map((match) => match[0]),
+		[],
+		"app-status.tsx must stay free of dark: utilities; the tokens already swap",
+	);
+	assert.equal(
+		/#[0-9a-fA-F]{3,8}\b|\brgb\(|\bhsl\(|\boklch\(/.test(source),
+		false,
+		"a hard-coded colour would survive the theme swap",
+	);
+	assert.equal(
+		/\boutline-none\b/.test(source),
+		false,
+		"app-status.tsx must reset focus rings with outline-hidden, not outline-none",
+	);
+});
+
+test("status: the fallback offers a router Link home from a main landmark", () => {
+	const source = read(appStatusPath);
+	assert.ok(
+		/import\s*\{\s*Link\s*\}\s*from\s*"@tanstack\/react-router"/.test(source),
+		"the way home must be a router Link, not a full document reload",
+	);
+	const link = openTag(source, "Link");
+	assert.ok(
+		/to="\/"/.test(link),
+		`the fallback must link to /, got: ${link.trim()}`,
+	);
+	assert.ok(
+		/focus-visible:ring/.test(link),
+		"the only control on the page must keep a visible focus ring",
+	);
+	assert.ok(
+		/<main\b/.test(source),
+		"the fallback must still expose a main landmark",
+	);
+	assert.equal(
+		source.includes("useState") || source.includes("useEffect"),
+		false,
+		"an error screen must not depend on client state to render",
 	);
 });
 

@@ -15,6 +15,8 @@ function read(path: string): string {
 const pagePath = join(srcRoot, "components/sandbox-page.tsx");
 const stylesPath = join(srcRoot, "styles.css");
 const rootRoutePath = join(srcRoot, "routes/__root.tsx");
+const appStatusPath = join(srcRoot, "components/app-status.tsx");
+const publicDir = join(repoRoot, "public");
 const fontsDir = join(repoRoot, "public/fonts");
 const sansFont = join(fontsDir, "geist-variable.woff2");
 const monoFont = join(fontsDir, "geist-mono-variable.woff2");
@@ -25,6 +27,75 @@ const pathA = existsSync(sansFont) && existsSync(monoFont);
 
 const EN_DASH = "\u2013";
 const EM_DASH = "\u2014";
+
+/**
+ * The opening tag of `<name ...>`, brace- and quote-aware so a `=>` inside an
+ * inline handler does not look like the end of the tag.
+ */
+function openTag(source: string, name: string): string {
+	const start = source.indexOf(`<${name}`);
+	assert.ok(start >= 0, `expected a <${name}> element`);
+	let depth = 0;
+	let quote: string | null = null;
+	for (let index = start; index < source.length; index += 1) {
+		const char = source[index];
+		if (quote) {
+			if (char === quote) quote = null;
+			continue;
+		}
+		if (char === '"' || char === "'" || char === "`") quote = char;
+		else if (char === "{") depth += 1;
+		else if (char === "}") depth -= 1;
+		else if (char === ">" && depth === 0) return source.slice(start, index + 1);
+	}
+	throw new Error(`unterminated <${name}> tag`);
+}
+
+/** Balanced span starting at `open`, e.g. `[ ... ]` or `{ ... }`. */
+function balanced(source: string, open: number, pair: "[]" | "{}"): string {
+	let depth = 0;
+	for (let index = open; index < source.length; index += 1) {
+		const char = source[index];
+		if (char === pair[0]) depth += 1;
+		else if (char === pair[1]) {
+			depth -= 1;
+			if (depth === 0) return source.slice(open, index + 1);
+		}
+	}
+	throw new Error(`unterminated ${pair} span`);
+}
+
+/** Whitespace-normalised object literals inside `head()`'s meta/links array. */
+function headEntries(source: string, key: "meta" | "links"): string[] {
+	const match = new RegExp(`\\b${key}:\\s*\\[`).exec(source);
+	assert.ok(match, `__root.tsx head() must declare ${key}: [ ... ]`);
+	const body = balanced(source, match.index + match[0].length - 1, "[]");
+	const entries: string[] = [];
+	let depth = 0;
+	let start = -1;
+	for (let index = 0; index < body.length; index += 1) {
+		const char = body[index];
+		if (char === "{") {
+			if (depth === 0) start = index;
+			depth += 1;
+		} else if (char === "}") {
+			depth -= 1;
+			if (depth === 0) {
+				entries.push(body.slice(start, index + 1).replace(/\s+/g, " "));
+			}
+		}
+	}
+	assert.ok(entries.length > 0, `head().${key} must not be empty`);
+	return entries;
+}
+
+/** The options object passed to `createRootRoute({ ... })`. */
+function rootRouteOptions(source: string): string {
+	const marker = "createRootRoute({";
+	const start = source.indexOf(marker);
+	assert.ok(start >= 0, "__root.tsx must call createRootRoute({ ... })");
+	return balanced(source, start + marker.length - 1, "{}");
+}
 
 /** Byte span of the outermost `<main ...>` ... `</main>` element. */
 function mainSpan(source: string): { inner: string; after: string } {
@@ -472,6 +543,247 @@ test("copy: the hero eyebrow survives without legacy island classes", () => {
 			`sandbox-page.tsx must not reference the removed .${legacy} class`,
 		);
 	}
+});
+
+// ---------------------------------------------------------------------------
+// 11. Document identity: the shipped title, description and favicon.
+// ---------------------------------------------------------------------------
+
+const APP_TITLE = "takt_shift";
+const APP_DESCRIPTION =
+	"A WebMCP production-scheduling sandbox with a human approval gate.";
+
+test("identity: head.meta declares exactly one title, and it is takt_shift", () => {
+	const root = read(rootRoutePath);
+	const titles = headEntries(root, "meta").filter((entry) =>
+		/\btitle:/.test(entry),
+	);
+	assert.equal(
+		titles.length,
+		1,
+		`exactly one title entry must exist, found ${titles.length}`,
+	);
+	assert.ok(
+		new RegExp(`title:\\s*"${APP_TITLE}"`).test(titles[0]),
+		`the document title must be exactly ${APP_TITLE}, got: ${titles[0]}`,
+	);
+});
+
+test("identity: head.meta carries the exact description sentence", () => {
+	const root = read(rootRoutePath);
+	const descriptions = headEntries(root, "meta").filter((entry) =>
+		/name:\s*"description"/.test(entry),
+	);
+	assert.equal(
+		descriptions.length,
+		1,
+		`exactly one description meta must exist, found ${descriptions.length}`,
+	);
+	const content = descriptions[0].match(/content:\s*"([^"]*)"/);
+	assert.ok(content, "the description meta must set a content string");
+	assert.equal(
+		content[1],
+		APP_DESCRIPTION,
+		"the description copy is contract; it is what a link preview shows",
+	);
+});
+
+test("identity: charset and viewport stay, color-scheme stays gone", () => {
+	const root = read(rootRoutePath);
+	const meta = headEntries(root, "meta");
+	assert.ok(
+		meta.some((entry) => /charSet:\s*"utf-8"/.test(entry)),
+		'head().meta must keep charSet: "utf-8"',
+	);
+	const viewport = meta.find((entry) => /name:\s*"viewport"/.test(entry));
+	assert.ok(viewport, "head().meta must keep the viewport meta");
+	assert.ok(
+		/content:\s*"width=device-width, initial-scale=1"/.test(viewport),
+		`the viewport content must be unchanged, got: ${viewport}`,
+	);
+	assert.equal(
+		meta.some((entry) => /"color-scheme"|"light dark"/.test(entry)),
+		false,
+		"a static color-scheme meta would fight the explicit data-theme override",
+	);
+});
+
+test("identity: head.links declare an icon whose asset ships in public/", () => {
+	const root = read(rootRoutePath);
+	const icons = headEntries(root, "links").filter((entry) =>
+		/rel:\s*"(?:shortcut )?icon"|rel:\s*"apple-touch-icon"/.test(entry),
+	);
+	assert.ok(
+		icons.length > 0,
+		"head().links must declare a favicon/icon rel so the tab is not blank",
+	);
+	for (const icon of icons) {
+		const href = icon.match(/href:\s*"([^"]+)"/);
+		assert.ok(href, `the icon link must set an href, got: ${icon}`);
+		assert.ok(
+			href[1].startsWith("/"),
+			`the icon href must be a root-relative public asset, got: ${href[1]}`,
+		);
+		const asset = join(publicDir, href[1].replace(/^\//, ""));
+		assert.ok(
+			existsSync(asset),
+			`public/${href[1].replace(/^\//, "")} must exist; the link would 404`,
+		);
+		assert.ok(
+			readFileSync(asset).byteLength > 0,
+			`public${href[1]} must not be an empty placeholder`,
+		);
+	}
+	assert.ok(
+		existsSync(join(publicDir, "favicon.ico")),
+		"public/favicon.ico must exist; browsers request /favicon.ico unasked",
+	);
+});
+
+test("identity: the two font preloads and the appCss stylesheet remain", () => {
+	const root = read(rootRoutePath);
+	const links = headEntries(root, "links");
+	assert.equal(
+		links.filter((entry) => /rel:\s*"preload"/.test(entry)).length,
+		2,
+		"exactly the two font preloads must survive the identity pass",
+	);
+	const stylesheets = links.filter((entry) => /rel:\s*"stylesheet"/.test(entry));
+	assert.equal(stylesheets.length, 1, "one stylesheet link must remain");
+	assert.ok(
+		/href:\s*appCss/.test(stylesheets[0]),
+		`the stylesheet must be the imported appCss url, got: ${stylesheets[0]}`,
+	);
+	assert.ok(
+		/import appCss from "[^"]*styles\.css\?url"/.test(root),
+		"appCss must come from the ?url import of src/styles.css",
+	);
+});
+
+// ---------------------------------------------------------------------------
+// 12. Fallback surfaces: 404 and error pages.
+// ---------------------------------------------------------------------------
+
+test("fallback: createRootRoute wires notFoundComponent and errorComponent", () => {
+	const root = read(rootRoutePath);
+	const options = rootRouteOptions(root);
+	for (const [field, kind] of [
+		["notFoundComponent", "not-found"],
+		["errorComponent", "error"],
+	] as const) {
+		assert.ok(
+			new RegExp(`\\b${field}:`).test(options),
+			`createRootRoute must define ${field}`,
+		);
+		assert.ok(
+			new RegExp(
+				`${field}:[\\s\\S]{0,160}<AppStatus[^>]*kind="${kind}"`,
+			).test(options),
+			`${field} must render <AppStatus kind="${kind}" />`,
+		);
+	}
+	assert.ok(
+		/import\s*\{\s*AppStatus\s*\}\s*from\s*"[^"]*components\/app-status"/.test(
+			root,
+		),
+		"both fallbacks must share the AppStatus component",
+	);
+	assert.ok(
+		/\bshellComponent:\s*RootDocument/.test(options),
+		"the document shell must stay wired so fallbacks render inside it",
+	);
+});
+
+test("fallback: the shared status UI is token-driven and links back to /", () => {
+	const source = read(appStatusPath);
+	for (const token of ["bg-canvas", "text-fg", "border-line"]) {
+		assert.ok(
+			new RegExp(`(?:^|[\\s"])${token}(?:[\\s"]|$)`, "m").test(source),
+			`app-status.tsx must use the ${token} token`,
+		);
+	}
+	assert.ok(
+		/import\s*\{\s*Link\s*\}\s*from\s*"@tanstack\/react-router"/.test(source),
+		"the way home must be a router Link, not a full page reload",
+	);
+	const link = openTag(source, "Link");
+	assert.ok(
+		/to="\/"/.test(link),
+		`the fallback must offer a link to /, got: ${link.trim()}`,
+	);
+	assert.ok(
+		/<main\b/.test(source),
+		"the fallback must still expose a main landmark",
+	);
+});
+
+test("fallback: the two kinds are a closed union with distinct copy", () => {
+	const source = read(appStatusPath);
+	assert.ok(
+		/kind:\s*"not-found"\s*\|\s*"error"/.test(source),
+		'AppStatus must accept exactly kind: "not-found" | "error"',
+	);
+	assert.ok(
+		/kind\s*===\s*"not-found"/.test(source),
+		"the copy must branch on the kind",
+	);
+	const headings = [...source.matchAll(/\?\s*"([^"]{12,})"\s*:\s*"([^"]{12,})"/g)];
+	assert.ok(
+		headings.length > 0,
+		"the 404 and error branches must render different sentences",
+	);
+	for (const [, notFound, error] of headings) {
+		assert.notEqual(
+			notFound,
+			error,
+			"a 404 and a crash must not read identically",
+		);
+	}
+});
+
+// ---------------------------------------------------------------------------
+// 13. The review boundary reaches the root shell.
+// ---------------------------------------------------------------------------
+
+test("shell: the root header is inert and aria-hidden while a review is open", () => {
+	const root = read(rootRoutePath);
+	const tag = openTag(root, "header");
+	assert.ok(
+		/inert=\{inReview\}/.test(tag),
+		`the root header must be inert while in_review, got: ${tag.trim()}`,
+	);
+	assert.ok(
+		/aria-hidden=\{inReview\}/.test(tag),
+		`the root header must be aria-hidden while in_review, got: ${tag.trim()}`,
+	);
+	const headerStart = root.indexOf("<header");
+	const header = root.slice(headerStart, root.indexOf("</header>", headerStart));
+	assert.ok(
+		header.includes("<HeaderUser"),
+		"the account controls must live inside the inerted header",
+	);
+	assert.ok(
+		/const \[inReview, setInReview\] = useState\(false\)/.test(root),
+		"the boundary must default to open, never to inert",
+	);
+});
+
+test("shell: the sandbox drives the root boundary from state.status", () => {
+	const page = read(pagePath);
+	assert.ok(
+		/import\s*\{\s*useReviewBoundary\s*\}\s*from\s*"[^"]*routes\/__root"/.test(
+			page,
+		),
+		"sandbox-page.tsx must consume the review boundary from the root route",
+	);
+	assert.ok(
+		/setInReview\(\s*state\.status === "in_review"\s*\)/.test(page),
+		"the boundary must mirror the in_review status exactly",
+	);
+	assert.ok(
+		/setInReview\(false\)/.test(page),
+		"unmounting the sandbox must release the boundary, not strand an inert header",
+	);
 });
 
 await run("visual-system");

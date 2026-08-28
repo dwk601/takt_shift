@@ -21,6 +21,8 @@ function read(name: string): string {
 const controls = read("controls.tsx");
 const violationList = read("violation-list.tsx");
 const approvalDialog = read("approval-dialog.tsx");
+const sandboxPage = read("sandbox-page.tsx");
+const rootRoute = readFileSync(join(repoRoot, "src/routes/__root.tsx"), "utf8");
 
 /** Index of the `>` that closes an opening tag, skipping strings and `{}`. */
 function findTagEnd(source: string, start: number): number {
@@ -88,6 +90,24 @@ function attribute(block: string, name: string): string {
 		}
 	}
 	throw new Error(`unterminated ${name} attribute`);
+}
+
+/** Body of the first `if (<condition matching pattern>) { ... }` block. */
+function guardedBlock(source: string, condition: RegExp): string {
+	const match = condition.exec(source);
+	assert.ok(match, `expected an if (${condition.source}) guard`);
+	const open = source.indexOf("{", (match.index ?? 0) + match[0].length);
+	assert.ok(open > 0, `the ${condition.source} guard must open a block`);
+	let depth = 0;
+	for (let index = open; index < source.length; index += 1) {
+		const char = source[index];
+		if (char === "{") depth += 1;
+		else if (char === "}") {
+			depth -= 1;
+			if (depth === 0) return source.slice(open, index + 1);
+		}
+	}
+	throw new Error(`unterminated ${condition.source} block`);
 }
 
 function buttonByLabel(buttons: ButtonNode[], label: string): ButtonNode {
@@ -473,6 +493,152 @@ test("approval-dialog: KPI deltas print a sign and stay neutral", () => {
 			"KPI deltas must not carry comparison polarity colours",
 		);
 	}
+});
+
+// --- the focus boundary around an open review -----------------------------
+//
+// An open review is the one moment the product takes the page away from the
+// user: everything behind the dialog is inert. That is only safe if focus is
+// moved into the dialog on open and handed back on close, so these are
+// contract, not polish.
+
+test("approval-dialog: reject is the first tab stop, approve is never default", () => {
+	assert.deepEqual(
+		dialogButtons.map((button) => button.label),
+		["Reject and return to draft", "Approve and commit"],
+		"the first focusable control in the dialog must be the safe one",
+	);
+	const approve = buttonByLabel(dialogButtons, "Approve and commit");
+	assert.equal(
+		/\bautoFocus\b/.test(approve.block),
+		false,
+		"a return keypress must never land on the commit action",
+	);
+});
+
+test("approval-dialog: opening focus is moved without an effect in the dialog", () => {
+	const reject = buttonByLabel(dialogButtons, "Reject and return to draft");
+	const dialogAutoFocus =
+		/\bautoFocus\b/.test(reject.block) ||
+		/role="dialog"[\s\S]{0,400}?\bautoFocus\b/.test(approvalDialog);
+	const movedFromPage =
+		/\[role="dialog"\][\s\S]{0,120}?\.focus\(\)/.test(sandboxPage);
+	assert.ok(
+		dialogAutoFocus || movedFromPage,
+		"opening a review must place focus inside the dialog, by autoFocus or a scoped focus() from the page",
+	);
+	for (const pattern of [/useEffect/, /useLayoutEffect/, /setTimeout/]) {
+		assert.equal(
+			pattern.test(approvalDialog),
+			false,
+			`approval-dialog.tsx must stay effect-free; ${pattern} would fight the page-owned focus move`,
+		);
+	}
+	if (movedFromPage) {
+		assert.equal(
+			/document\s*\n?\s*\.querySelector[^\n]*\.focus\(\)/.test(
+				sandboxPage.replace(/\[role="dialog"\][^'"]*/g, '[role="dialog"] '),
+			),
+			false,
+			"any focus() query must stay scoped to [role=\"dialog\"], never a bare document query",
+		);
+	}
+});
+
+test("focus: the move into the dialog happens once, on the in_review transition", () => {
+	assert.ok(
+		/previousStatusRef|prevStatus|wasInReview/.test(sandboxPage),
+		"the page must remember the previous status so focus moves on the edge, not every render",
+	);
+	const opening = guardedBlock(sandboxPage, /if\s*\(\s*isInReview\s*&&\s*!wasInReview\s*\)/);
+	assert.ok(
+		/\.focus\(\)/.test(opening),
+		"the in_review edge must move focus, not merely record state",
+	);
+	assert.ok(
+		/\[role="dialog"\]/.test(opening),
+		`the opening focus target must be scoped to the dialog, got: ${opening.replace(/\s+/g, " ")}`,
+	);
+	assert.ok(
+		/previousStatusRef\.current\s*=\s*state\.status/.test(sandboxPage),
+		"the remembered status must be updated after each transition",
+	);
+});
+
+test("focus: closing a review restores focus to the request-review control", () => {
+	assert.ok(
+		/Request human review/.test(sandboxPage),
+		"the page must identify the control that opened the review",
+	);
+	assert.ok(
+		/reviewOpenerRef|openerRef/.test(sandboxPage),
+		"the opener must be captured in a ref, not re-derived after the DOM changed",
+	);
+	const closing = guardedBlock(sandboxPage, /if\s*\(\s*!isInReview\s*&&\s*wasInReview\s*\)/);
+	assert.ok(
+		/\.focus\(\)/.test(closing),
+		"leaving in_review must hand focus back rather than strand it on <body>",
+	);
+	assert.ok(
+		/isConnected/.test(closing),
+		"focus must only be restored to a node still in the document",
+	);
+	assert.equal(
+		/\[role="dialog"\]/.test(closing),
+		false,
+		"the restore target must be the opener, not the dialog that just unmounted",
+	);
+	assert.ok(
+		sandboxPage.indexOf("Request human review") >= 0 &&
+			!/reviewOpenerRef\.current\s*=\s*document\.activeElement/.test(sandboxPage),
+		"the opener must be the review control, not whatever happened to be focused",
+	);
+});
+
+test("focus: while a review is open only the dialog is reachable", () => {
+	const mainStart = sandboxPage.indexOf("<main");
+	assert.ok(mainStart >= 0, "sandbox-page.tsx renders a <main>");
+	const mainTag = sandboxPage.slice(
+		mainStart,
+		findTagEnd(sandboxPage, mainStart) + 1,
+	);
+	assert.ok(
+		/inert=\{[^}]*state\.status\s*===\s*"in_review"/.test(mainTag),
+		`<main> must stay inert while in_review, got: ${mainTag.replace(/\s+/g, " ")}`,
+	);
+	const mainClose = sandboxPage.lastIndexOf("</main>");
+	assert.equal(
+		sandboxPage.slice(mainStart, mainClose).includes("<ApprovalDialog"),
+		false,
+		"the dialog inside inert <main> would be unactivatable",
+	);
+	assert.ok(
+		/<ApprovalDialog\s+onCommandResult=\{handleCommandResult\}/.test(
+			sandboxPage.slice(mainClose),
+		),
+		"ApprovalDialog must remain a sibling after </main>",
+	);
+
+	const headerStart = rootRoute.indexOf("<header");
+	assert.ok(headerStart >= 0, "__root.tsx renders the account header");
+	const headerTag = rootRoute.slice(
+		headerStart,
+		findTagEnd(rootRoute, headerStart) + 1,
+	);
+	for (const attribute of ["inert", "aria-hidden"]) {
+		assert.ok(
+			new RegExp(`${attribute}=\\{inReview\\}`).test(headerTag),
+			`the root header must carry ${attribute}={inReview}; sign-out must not be tabbable behind the dialog`,
+		);
+	}
+	assert.equal(
+		/\{children\}[\s\S]{0,80}inert/.test(rootRoute) ||
+			/inert[\s\S]{0,200}\{children\}/.test(
+				rootRoute.slice(rootRoute.indexOf("</header>")),
+			),
+		false,
+		"the children slot must never be inerted; the dialog itself lives there",
+	);
 });
 
 await run("visual-actions");
