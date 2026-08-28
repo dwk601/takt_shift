@@ -8,6 +8,7 @@ import { Controls } from "./controls";
 import { FactoryInspector } from "./factory-inspector";
 import { KpiPanel } from "./kpi-panel";
 import { ScenarioBoard } from "./scenario-board";
+import { ThemeToggle } from "./theme-toggle";
 import { ViolationList } from "./violation-list";
 
 export function SandboxPage() {
@@ -51,19 +52,22 @@ export function SandboxPage() {
 							the new baseline.
 						</p>
 					</div>
-					<div className="border-l border-line py-1 pl-4 text-sm">
-						<p className="text-xs font-medium uppercase tracking-[0.08em] text-fg-muted">
-							Sandbox status
-						</p>
-						<p className="mt-2 text-fg-muted">
-							<span className="status-fade capitalize text-fg">
-								{state.status.replace("_", " ")}
-							</span>{" "}
-							· revision{" "}
-							<span className="status-fade font-mono tabular-nums text-fg">
-								{state.revision}
-							</span>
-						</p>
+					<div className="flex items-end gap-3">
+						<div className="border-l border-line py-1 pl-4 text-sm">
+							<p className="text-xs font-medium uppercase tracking-[0.08em] text-fg-muted">
+								Sandbox status
+							</p>
+							<p className="mt-2 text-fg-muted">
+								<span className="status-fade capitalize text-fg">
+									{state.status.replace("_", " ")}
+								</span>{" "}
+								· revision{" "}
+								<span className="status-fade font-mono tabular-nums text-fg">
+									{state.revision}
+								</span>
+							</p>
+						</div>
+						<ThemeToggle />
 					</div>
 				</header>
 
