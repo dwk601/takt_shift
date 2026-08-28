@@ -599,7 +599,7 @@ test("root: the color-scheme meta is gone", () => {
 test("root: title, font preloads and the stylesheet link are untouched", () => {
 	const root = read(rootRoutePath);
 	const titles = [...root.matchAll(/title:\s*"([^"]*)"/g)].map((m) => m[1]);
-	assert.deepEqual(titles, ["TanStack Start Starter"]);
+	assert.deepEqual(titles, ["takt_shift"]);
 	for (const href of [
 		"/fonts/geist-variable.woff2",
 		"/fonts/geist-mono-variable.woff2",

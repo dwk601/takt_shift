@@ -370,15 +370,15 @@ test(`fonts: the vendored font path is coherent (detected: Path ${pathA ? "A" : 
 	}
 });
 
-test("root: the document title is unchanged", () => {
+test("root: the document title is takt_shift", () => {
 	const root = read(rootRoutePath);
 	const titles = [...root.matchAll(/title:\s*"([^"]*)"/g)].map(
 		(match) => match[1],
 	);
 	assert.deepEqual(
 		titles,
-		["TanStack Start Starter"],
-		"the document title must remain exactly TanStack Start Starter",
+		["takt_shift"],
+		"the document title must be exactly takt_shift",
 	);
 	assert.ok(
 		root.includes("appCss"),

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Violation } from "../domain/types";
+import { useReviewBoundary } from "../routes/__root";
 import { useScenarioSnapshot } from "../state/scenario-context";
 import type { ScenarioDispatchResult } from "../state/scenario-store";
 import { ApprovalDialog } from "./approval-dialog";
@@ -11,8 +12,21 @@ import { ScenarioBoard } from "./scenario-board";
 import { ThemeToggle } from "./theme-toggle";
 import { ViolationList } from "./violation-list";
 
+function findReviewControl(): HTMLButtonElement | null {
+	if (typeof document === "undefined") return null;
+	return (
+		Array.from(
+			document.querySelectorAll<HTMLButtonElement>("main button"),
+		).find((button) => button.textContent?.trim() === "Request human review") ??
+		null
+	);
+}
+
 export function SandboxPage() {
 	const state = useScenarioSnapshot();
+	const { setInReview } = useReviewBoundary();
+	const reviewOpenerRef = useRef<HTMLButtonElement | null>(null);
+	const previousStatusRef = useRef<typeof state.status | null>(null);
 	const [lastRejections, setLastRejections] = useState<Violation[]>([]);
 	const [lastOptimization, setLastOptimization] = useState<{
 		improved: boolean;
@@ -20,6 +34,36 @@ export function SandboxPage() {
 	} | null>(null);
 	const [authRequired, setAuthRequired] = useState(false);
 	const currentSchedule = state.scenario?.schedule ?? state.committed.schedule;
+
+	useEffect(() => {
+		setInReview(state.status === "in_review");
+	}, [setInReview, state.status]);
+
+	useEffect(() => {
+		return () => {
+			setInReview(false);
+		};
+	}, [setInReview]);
+
+	useEffect(() => {
+		const wasInReview = previousStatusRef.current === "in_review";
+		const isInReview = state.status === "in_review";
+
+		if (isInReview && !wasInReview) {
+			reviewOpenerRef.current ??= findReviewControl();
+			document
+				.querySelector<HTMLButtonElement>('[role="dialog"] button')
+				?.focus();
+		}
+
+		if (!isInReview && wasInReview) {
+			const opener = reviewOpenerRef.current ?? findReviewControl();
+			if (opener?.isConnected) opener.focus();
+			reviewOpenerRef.current = null;
+		}
+
+		previousStatusRef.current = state.status;
+	}, [state.status]);
 
 	function handleCommandResult(result: ScenarioDispatchResult) {
 		const rejections = "rejections" in result ? result.rejections : [];
@@ -44,6 +88,17 @@ export function SandboxPage() {
 		<>
 			<main
 				className="page-wrap max-w-[1200px] px-4 py-7 md:px-6 md:py-8 lg:px-8 lg:py-9"
+				onClickCapture={(event) => {
+					const target = event.target;
+					if (!(target instanceof HTMLElement)) return;
+					const button = target.closest("button");
+					if (
+						button instanceof HTMLButtonElement &&
+						button.textContent?.trim() === "Request human review"
+					) {
+						reviewOpenerRef.current = button;
+					}
+				}}
 				inert={state.status === "in_review"}
 			>
 				{authRequired && (

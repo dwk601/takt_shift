@@ -1,8 +1,26 @@
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { createContext, useContext, useState } from "react";
+import { AppStatus } from "../components/app-status";
 import HeaderUser from "../integrations/auth/header-user";
 import { THEME_INIT_SCRIPT } from "../lib/theme";
 import appCss from "../styles.css?url";
+
+interface ReviewBoundaryContextValue {
+	setInReview: (inReview: boolean) => void;
+}
+
+const ReviewBoundaryContext = createContext<ReviewBoundaryContextValue | null>(
+	null,
+);
+
+export function useReviewBoundary() {
+	const context = useContext(ReviewBoundaryContext);
+	if (!context) {
+		throw new Error("useReviewBoundary must be used inside RootDocument.");
+	}
+	return context;
+}
 
 export const Route = createRootRoute({
 	head: () => ({
@@ -15,7 +33,12 @@ export const Route = createRootRoute({
 				content: "width=device-width, initial-scale=1",
 			},
 			{
-				title: "TanStack Start Starter",
+				title: "takt_shift",
+			},
+			{
+				name: "description",
+				content:
+					"A WebMCP production-scheduling sandbox with a human approval gate.",
 			},
 		],
 		links: [
@@ -37,12 +60,21 @@ export const Route = createRootRoute({
 				rel: "stylesheet",
 				href: appCss,
 			},
+			{
+				rel: "icon",
+				type: "image/x-icon",
+				href: "/favicon.ico",
+			},
 		],
 	}),
+	notFoundComponent: () => <AppStatus kind="not-found" />,
+	errorComponent: () => <AppStatus kind="error" />,
 	shellComponent: RootDocument,
 });
 
 function RootDocument({ children }: { children: ReactNode }) {
+	const [inReview, setInReview] = useState(false);
+
 	return (
 		<html lang="en" suppressHydrationWarning>
 			<head>
@@ -51,11 +83,17 @@ function RootDocument({ children }: { children: ReactNode }) {
 				<script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
 			</head>
 			<body>
-				<header className="mx-auto flex w-full max-w-[1200px] justify-end px-4 py-3 md:px-6 lg:px-8">
-					<HeaderUser />
-				</header>
-				{children}
-				<Scripts />
+				<ReviewBoundaryContext.Provider value={{ setInReview }}>
+					<header
+						aria-hidden={inReview}
+						className="mx-auto flex w-full max-w-[1200px] justify-end px-4 py-3 md:px-6 lg:px-8"
+						inert={inReview}
+					>
+						<HeaderUser />
+					</header>
+					{children}
+					<Scripts />
+				</ReviewBoundaryContext.Provider>
 			</body>
 		</html>
 	);
