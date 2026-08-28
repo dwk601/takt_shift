@@ -230,6 +230,28 @@ test("contract: src/webmcp exposes no approve or commit tool name", () => {
 	}
 });
 
+test("contract: src/webmcp exposes no reset tool", () => {
+	for (const file of sourceFiles("webmcp")) {
+		const source = read(file);
+		assert.equal(
+			source.includes("reset_sandbox"),
+			false,
+			`${rel(file)} must not reference reset_sandbox`,
+		);
+		const identifiers = [
+			...[...source.matchAll(/\bname:\s*"([^"]+)"/g)].map((match) => match[1]),
+			...[...source.matchAll(/\btype:\s*"([^"]+)"/g)].map((match) => match[1]),
+		];
+		for (const identifier of identifiers) {
+			assert.equal(
+				/reset|restore|revert/i.test(identifier),
+				false,
+				`${rel(file)} exposes forbidden identifier "${identifier}"`,
+			);
+		}
+	}
+});
+
 test("contract: the registered tool names are exactly the seven agreed tools", () => {
 	const source = read(join(srcRoot, "webmcp/tools.tsx"));
 	const names = [...source.matchAll(/\bname:\s*"([^"]+)"/g)]
@@ -441,6 +463,140 @@ test("contract: createServerFn appears only under src/server", () => {
 		/createServerFn/,
 	);
 	assert.deepEqual(found, [], `server function outside src/server at ${found.join(", ")}`);
+});
+
+test("contract: every server function authenticates before it touches the store", () => {
+	const serverFiles = sourceFiles("server");
+	const withServerFn = serverFiles.filter((file) =>
+		read(file).includes("createServerFn"),
+	);
+	assert.ok(withServerFn.length > 0, "src/server declares server functions");
+	for (const file of withServerFn) {
+		const source = read(file);
+		assert.ok(
+			/from "@clerk\/tanstack-react-start\/server"/.test(source),
+			`${rel(file)} must import auth() from the Clerk server entry`,
+		);
+		const handlers = source.split(".handler(").slice(1);
+		assert.ok(handlers.length > 0, `${rel(file)} declares handlers`);
+		for (const handler of handlers) {
+			const authIndex = handler.search(/await auth\(\)/);
+			assert.ok(
+				authIndex >= 0,
+				`${rel(file)} has a handler that never calls auth()`,
+			);
+			const storeIndex = handler.search(/loadOrSeed|dispatchForUser|db\./);
+			assert.ok(
+				storeIndex < 0 || authIndex < storeIndex,
+				`${rel(file)} touches the store before calling auth()`,
+			);
+			assert.ok(
+				/userId/.test(handler.slice(0, authIndex + 40)),
+				`${rel(file)} must take userId from auth()`,
+			);
+		}
+	}
+});
+
+test("contract: the server never reads a user or tenant id off the request payload", () => {
+	const found = sites(
+		sourceFiles("server"),
+		/data\.(userId|user_id|tenantId|orgId)|input\.(userId|user_id|tenantId|orgId)|command\.userId/,
+	);
+	assert.deepEqual(found, [], `client-supplied tenant key at ${found.join(", ")}`);
+});
+
+test("contract: mutating commands are validated before they reach the reducer", () => {
+	const source = read(join(srcRoot, "server/sandbox.ts"));
+	const validateIndex = source.indexOf("validateCommand(");
+	const dispatchIndex = source.indexOf("dispatchForUser(");
+	assert.ok(validateIndex >= 0, "the mutating server function validates input");
+	assert.ok(dispatchIndex >= 0, "the mutating server function dispatches");
+	assert.ok(
+		validateIndex < dispatchIndex,
+		"validateCommand must run before dispatchForUser",
+	);
+	const validator = read(join(srcRoot, "server/validate-command.ts"));
+	assert.ok(
+		/"INVALID_INPUT"/.test(validator),
+		"validation failures use INVALID_INPUT",
+	);
+	for (const key of ["userId", "tenantId", "orgId"]) {
+		assert.ok(
+			validator.includes(`"${key}"`),
+			`the validator must reject a ${key} bearing payload`,
+		);
+	}
+});
+
+test("contract: the repository layer is Clerk-free and reducer-driven", () => {
+	const repo = read(join(srcRoot, "server/sandbox-repo.ts"));
+	assert.equal(
+		/@clerk/.test(repo),
+		false,
+		"the repository must take a plain userId, not a Clerk session",
+	);
+	assert.ok(repo.includes("reducer("), "the repository calls the reducer");
+	assert.ok(
+		repo.includes("createInitialState"),
+		"seeding uses the frozen fixture initial state",
+	);
+	assert.ok(
+		/rejections\.length\s*>\s*0/.test(repo),
+		"a rejected command must return before writing",
+	);
+});
+
+test("contract: no module-level SandboxState cache on the server", () => {
+	const found = sites(
+		sourceFiles("server"),
+		/^(let|var)\s+\w*[Ss]tate|^let\s+sandbox/,
+	);
+	assert.deepEqual(found, [], `server-side state cache at ${found.join(", ")}`);
+});
+
+test("contract: client modules never import the database layer", () => {
+	const clientFiles = [
+		...sourceFiles("domain"),
+		...sourceFiles("state"),
+		...sourceFiles("components"),
+		...sourceFiles("webmcp"),
+	];
+	const found = sites(
+		clientFiles,
+		/from "[^"]*(better-sqlite3|drizzle|\/db)"|from "\.\.?\/db"/,
+	);
+	assert.deepEqual(found, [], `database import in a client module at ${found.join(", ")}`);
+});
+
+test("contract: the client store caches the server snapshot instead of reducing locally", () => {
+	const store = read(join(srcRoot, "state/scenario-store.ts"));
+	assert.equal(
+		/\breducer\s*\(/.test(store),
+		false,
+		"the client store must not run the reducer; the server is the writer",
+	);
+	const context = read(join(srcRoot, "state/scenario-context.tsx"));
+	assert.ok(
+		/dispatchCommand/.test(context) && /server\/sandbox/.test(context),
+		"dispatch goes through the server function",
+	);
+});
+
+test("contract: one sandbox row is keyed by the Clerk user id", () => {
+	const schema = read(join(srcRoot, "db/schema.ts"));
+	assert.ok(
+		/text\("user_id"\)\.primaryKey\(\)/.test(schema),
+		"user_id is the primary key, so there is one row per user",
+	);
+	for (const column of ["status", "revision", "committed_json"]) {
+		assert.ok(schema.includes(`"${column}"`), `schema declares ${column}`);
+	}
+	assert.equal(
+		/kpi|diff|violation/i.test(schema),
+		false,
+		"derived values must not be persisted",
+	);
 });
 
 await run("contract");

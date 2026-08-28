@@ -5,9 +5,12 @@ Verification scripts for the scheduling sandbox. There is no test runner and no
 
 ```bash
 npx tsx verify/run-all.ts
-npx tsx verify/scaffold.test.ts
-npx tsx verify/smoke.verify.ts # standalone production listener check, when present
+npx tsx verify/persistence.verify.ts
+npx tsx verify/smoke.verify.ts # standalone: builds the app and boots server.mjs
 ```
+
+`smoke.verify.ts` is deliberately **not** in `run-all.ts`: it runs `npm run build`
+and spawns the production listener against a temporary SQLite directory.
 
 | File | Covers |
 | --- | --- |
@@ -17,8 +20,9 @@ npx tsx verify/smoke.verify.ts # standalone production listener check, when pres
 | `engine.verify.ts` | placement, optimizer determinism/idempotence, bounds, protected lock |
 | `diff.verify.ts` | stable KPI keys, deltas, protected order changes |
 | `reducer.verify.ts` | status matrix, revision increment, reset, optimizer signals, async cache store |
-| `contract.verify.ts` | approve sites, tool names, `INVALID_INPUT`, reset/inert gating, purity boundaries |
-| `scaffold.test.ts` | Clerk/SQLite/Drizzle wiring, scripts, listener, Docker and npm-only checks |
+| `contract.verify.ts` | approve sites, tool names, `INVALID_INPUT`, reset/inert gating, purity boundaries, `auth()` before store access, Clerk-free repository |
+| `scaffold.test.ts` | Clerk/SQLite/Drizzle wiring, scripts, migrations, listener, Docker and npm-only checks |
+| `persistence.verify.ts` | temp-db seed-once, per-user isolation, rejected commands write nothing, pre-reducer validation, reset round-trip, revision durability |
 | `format.verify.ts` | Biome configuration and full-repository formatting checks |
 | `typecheck.verify.ts` | `tsc --noEmit` with no exemptions |
 | `visual-system.verify.ts` | tokens, fonts, dialog sibling of inert main, sandbox shell |
@@ -28,5 +32,8 @@ npx tsx verify/smoke.verify.ts # standalone production listener check, when pres
 | `theme-css.verify.ts` | light/dark tokens and theme CSS behavior |
 | `theme-ui.verify.ts` | theme helper, bootstrap script, toggle wiring |
 
-Additional persistence and smoke checks may be added as standalone tester suites;
-production smoke is intentionally not part of `run-all`.
+| `smoke.verify.ts` | standalone: `npm run build`, `node server.mjs`, `GET /` and a hashed `/assets/*` |
+
+`persistence.verify.ts` points `DATABASE_URL` at a temporary directory, applies
+the committed `drizzle/` migrations, and exercises the Clerk-free repository
+(`src/server/sandbox-repo.ts`); it never calls `auth()`.

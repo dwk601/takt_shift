@@ -72,12 +72,19 @@ test("restore: Drizzle config, database scripts, and production listener are pre
 	}
 });
 
-test("restore: the Clerk secret is absent from client modules", () => {
-	const serverRoot = join(srcRoot, "server");
-	const clientFiles = sourceFiles().filter(
-		(file) => !file.startsWith(`${serverRoot}/`),
+function clientModules(): string[] {
+	const serverOnly = [
+		`${join(srcRoot, "server")}/`,
+		`${join(srcRoot, "db")}/`,
+		join(srcRoot, "start.ts"),
+	];
+	return sourceFiles().filter(
+		(file) => !serverOnly.some((prefix) => file.startsWith(prefix)),
 	);
-	const offenders = clientFiles.filter((file) =>
+}
+
+test("restore: the Clerk secret is absent from client modules", () => {
+	const offenders = clientModules().filter((file) =>
 		readFileSync(file, "utf8").includes("CLERK_SECRET_KEY"),
 	);
 	assert.deepEqual(
@@ -85,6 +92,103 @@ test("restore: the Clerk secret is absent from client modules", () => {
 		[],
 		"CLERK_SECRET_KEY must not be referenced by client modules",
 	);
+});
+
+test("restore: only the publishable key reaches the browser bundle", () => {
+	const provider = read("src/integrations/clerk/provider.tsx");
+	assert.match(provider, /ClerkProvider/);
+	assert.match(provider, /VITE_CLERK_PUBLISHABLE_KEY/);
+	assert.ok(
+		read("src/routes/__root.tsx").includes("ClerkProvider"),
+		"the document shell mounts the Clerk provider",
+	);
+	const header = read("src/integrations/clerk/header-user.tsx");
+	assert.match(header, /Show when="signed-in"/);
+	assert.match(header, /Show when="signed-out"/);
+	const envExample = read(".env.example");
+	for (const key of [
+		"VITE_CLERK_PUBLISHABLE_KEY",
+		"CLERK_SECRET_KEY",
+		"DATABASE_URL",
+	]) {
+		assert.ok(envExample.includes(key), `.env.example documents ${key}`);
+	}
+});
+
+test("restore: DATABASE_URL is a server variable and is never VITE_ prefixed", () => {
+	const offenders = sourceFiles().filter((file) =>
+		/VITE_DATABASE_URL/.test(readFileSync(file, "utf8")),
+	);
+	assert.deepEqual(offenders.map((file) => relative(repoRoot, file)), []);
+	assert.equal(/VITE_DATABASE_URL/.test(read(".env.example")), false);
+	assert.match(read("src/db/index.ts"), /process\.env\.DATABASE_URL/);
+	assert.match(read("drizzle.config.ts"), /process\.env\.DATABASE_URL/);
+});
+
+test("restore: migrations are committed and applied by the listener, not baked images", () => {
+	const migrationsDir = join(repoRoot, "drizzle");
+	assert.equal(existsSync(migrationsDir), true, "drizzle/ is committed");
+	const migrations = readdirSync(migrationsDir).filter((name) =>
+		name.endsWith(".sql"),
+	);
+	assert.ok(migrations.length > 0, "at least one generated migration exists");
+	assert.equal(
+		existsSync(join(migrationsDir, "meta/_journal.json")),
+		true,
+		"the drizzle journal is committed",
+	);
+	const listener = read("server.mjs");
+	assert.match(listener, /migrate\(/, "server.mjs migrates on boot");
+	assert.match(listener, /DATABASE_URL/);
+	assert.equal(
+		/drop table|DROP TABLE/.test(listener),
+		false,
+		"the listener must never drop the sandbox table",
+	);
+});
+
+test("restore: the image ships the app, never the database file", () => {
+	const dockerfile = read("Dockerfile");
+	assert.match(dockerfile, /COPY[^\n]*drizzle/, "migrations ship with the app");
+	assert.match(dockerfile, /CMD \["node", "server\.mjs"\]/);
+	assert.equal(
+		/COPY[^\n]*(\.db|data\/)/.test(dockerfile),
+		false,
+		"the database file must not be baked into the image",
+	);
+	for (const forbidden of ["postgres", "pocketbase", "turso", "libsql"]) {
+		assert.equal(
+			new RegExp(forbidden, "i").test(dockerfile),
+			false,
+			`Dockerfile must not introduce ${forbidden}`,
+		);
+	}
+});
+
+test("restore: the sqlite file and its sidecars stay out of git", () => {
+	const gitignore = read(".gitignore");
+	for (const pattern of ["*.db", "*.db-wal", "*.db-shm"]) {
+		assert.ok(
+			gitignore.split("\n").includes(pattern),
+			`.gitignore ignores ${pattern}`,
+		);
+	}
+	assert.ok(
+		/^\/?data\/?$/m.test(gitignore),
+		".gitignore ignores the data directory",
+	);
+});
+
+test("restore: no test runner dependency and no test script", () => {
+	const deps = dependencies();
+	for (const runner of ["vitest", "jest", "mocha", "ava", "jasmine"]) {
+		assert.equal(
+			Object.hasOwn(deps, runner),
+			false,
+			`${runner} must not be installed`,
+		);
+	}
+	assert.equal(packageJson.scripts?.test, undefined, "no test script");
 });
 
 test("restore: npm is the only lockfile and package.json has no pnpm block", () => {
@@ -119,6 +223,7 @@ test("restore: Docker ignores environment files and the database", () => {
 	const dockerignore = read(".dockerignore");
 	assert.match(dockerignore, /^\.env\*$/m);
 	assert.match(dockerignore, /^\*\.db\*$/m);
+	assert.match(dockerignore, /^data\/?$/m);
 });
 
 await run("scaffold");
