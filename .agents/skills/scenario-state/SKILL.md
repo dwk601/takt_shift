@@ -43,4 +43,4 @@ If a UI handler contains scheduling logic, KPI math, a direct state write, or a 
 - Introducing a second store or a mutation helper that bypasses dispatch "just for reset". Reset is a command.
 - Putting `userId` on a command "so the server knows who". The server already knows from `getSessionUserId()`.
 
-verify: `npx tsx verify/reducer.verify.ts`, `npx tsx verify/contract.verify.ts`, `npx tsc --noEmit`, `npm run check`. When server dispatch lands, update the contract test that currently forbids `createServerFn`.
+verify: `npx tsx verify/reducer.verify.ts`, `npx tsx verify/contract.verify.ts`, `npx tsc --noEmit`, `npm run check`.
