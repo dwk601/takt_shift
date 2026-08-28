@@ -20,18 +20,26 @@ function SignInPage() {
 		setError(null);
 		setIsSubmitting(true);
 
-		const result =
-			mode === "sign-in"
-				? await authClient.signIn.email({ email, password })
-				: await authClient.signUp.email({ name, email, password });
+		try {
+			const result =
+				mode === "sign-in"
+					? await authClient.signIn.email({ email, password })
+					: await authClient.signUp.email({ name, email, password });
 
-		if (result.error) {
-			setError(result.error.message ?? "Authentication failed.");
+			if (result.error) {
+				setError(result.error.message ?? "Authentication failed.");
+				return;
+			}
+
+			await router.invalidate();
+			await router.navigate({ to: "/" });
+		} catch (caught) {
+			setError(
+				caught instanceof Error ? caught.message : "Authentication failed.",
+			);
+		} finally {
 			setIsSubmitting(false);
-			return;
 		}
-
-		await router.navigate({ to: "/" });
 	}
 
 	function switchMode(nextMode: "sign-in" | "sign-up") {
