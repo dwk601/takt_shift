@@ -5,40 +5,30 @@ import { run, test } from "./harness";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
-/**
- * `drizzle.config.ts` is leftover scaffold that AGENTS.md says is expected to be
- * red until scaffold cleanup lands. Every other type error is a product failure.
- */
-const EXPECTED_SCAFFOLD_FILE = "drizzle.config.ts";
-
-function typecheck(): string[] {
+function typecheck(): { status: number | null; errors: string[] } {
 	const result = spawnSync(
 		"node_modules/.bin/tsc",
 		["--noEmit", "--pretty", "false"],
 		{ cwd: repoRoot, encoding: "utf8" },
 	);
-	return `${result.stdout ?? ""}${result.stderr ?? ""}`
+	const errors = `${result.stdout ?? ""}${result.stderr ?? ""}`
 		.split("\n")
 		.map((line) => line.trimEnd())
 		.filter((line) => /^\S.*\(\d+,\d+\): error TS\d+/.test(line));
+	return { status: result.status, errors };
 }
 
-const errors = typecheck();
+const { status, errors } = typecheck();
 
 test("typecheck: verify/ scripts are type-clean", () => {
 	const verifyErrors = errors.filter((line) => line.startsWith("verify/"));
 	assert.deepEqual(verifyErrors, [], verifyErrors.join("\n"));
 });
 
-test("typecheck: src/ is type-clean (drizzle scaffold excluded)", () => {
-	const productErrors = errors.filter(
-		(line) => !line.startsWith(EXPECTED_SCAFFOLD_FILE),
-	);
-	assert.deepEqual(
-		productErrors,
-		[],
-		`unexpected type errors:\n${productErrors.join("\n")}`,
-	);
+test("typecheck: npx tsc --noEmit passes with no exemptions", () => {
+	// The drizzle scaffold is gone, so there is nothing left to excuse.
+	assert.deepEqual(errors, [], `type errors:\n${errors.join("\n")}`);
+	assert.equal(status, 0, "tsc must exit 0");
 });
 
 await run("typecheck");

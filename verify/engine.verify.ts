@@ -50,6 +50,47 @@ test("optimize: a second pass reports improved false", () => {
 	assert.deepEqual(twice.violations, []);
 });
 
+test("optimize: OptimizeResult reports boundExhausted as a boolean", () => {
+	const result = optimize(baselineScenario());
+	assert.deepEqual(
+		Object.keys(result).sort(),
+		["boundExhausted", "improved", "scenario", "violations"],
+		"optimize returns scenario, improved, boundExhausted and violations",
+	);
+	assert.equal(typeof result.boundExhausted, "boolean");
+	assert.equal(
+		result.boundExhausted,
+		false,
+		"the bounded search completes for the fixture-sized problem",
+	);
+});
+
+test("optimize: boundExhausted is reported on every return path", () => {
+	const secondPass = optimize(optimize(baselineScenario()).scenario);
+	assert.equal(typeof secondPass.boundExhausted, "boolean");
+	assert.equal(secondPass.improved, false);
+
+	const broken = draftScenario(
+		scheduleOf(
+			withPlacement(baselinePlacements(), "DOT-101", {
+				startMinute: 940,
+				endMinute: 1000,
+			}),
+		),
+	);
+	const invalid = optimize(broken);
+	assert.equal(typeof invalid.boundExhausted, "boolean");
+	assert.equal(invalid.boundExhausted, false);
+	assert.equal(invalid.improved, false);
+});
+
+test("optimize: the improved and boundExhausted signals are deterministic", () => {
+	const first = optimize(baselineScenario());
+	const second = optimize(baselineScenario());
+	assert.equal(first.improved, second.improved);
+	assert.equal(first.boundExhausted, second.boundExhausted);
+});
+
 test("optimize: protected DOT-104 is byte-identical pre/post", () => {
 	const input = baselineScenario();
 	const before = protectedSignature(input.schedule);

@@ -144,6 +144,49 @@ test("reducer: move_order and optimize_scenario stay in draft", () => {
 	assert.equal(optimized.state.revision, 1);
 });
 
+test("reducer: optimize_scenario surfaces improved and boundExhausted", () => {
+	const improvedResult = reducer(draftState(), OPTIMIZE);
+	assert.equal(improvedResult.improved, true);
+	assert.equal(typeof improvedResult.boundExhausted, "boolean");
+	assert.equal(improvedResult.boundExhausted, false);
+	assert.deepEqual(improvedResult.rejections, []);
+
+	const optimized = improvedResult.state;
+	const secondPass = reducer(optimized, OPTIMIZE);
+	assert.equal(
+		secondPass.improved,
+		false,
+		"a no-op optimize still reports improved: false",
+	);
+	assert.equal(typeof secondPass.boundExhausted, "boolean");
+	assert.equal(secondPass.state, optimized, "state is unchanged");
+});
+
+test("reducer: only optimize_scenario carries the optimizer signals", () => {
+	const cases: { state: SandboxState; command: Command }[] = [
+		{ state: committedState(), command: CREATE },
+		{ state: committedState(), command: OPTIMIZE },
+		{ state: draftState(), command: MOVE },
+		{ state: draftState(), command: REQUEST },
+		{ state: inReviewState(), command: REJECT },
+		{ state: inReviewState(), command: APPROVE },
+		{ state: draftState(), command: RESET },
+	];
+	for (const { state, command } of cases) {
+		const result = reducer(state, command);
+		assert.equal(
+			result.improved,
+			undefined,
+			`${command.type} from ${state.status} must not report improved`,
+		);
+		assert.equal(
+			result.boundExhausted,
+			undefined,
+			`${command.type} from ${state.status} must not report boundExhausted`,
+		);
+	}
+});
+
 test("reducer: a rejected move_order leaves state unchanged with violations", () => {
 	const state = draftState();
 	const result = reducer(state, {
@@ -383,14 +426,19 @@ test("store: dispatchCommand returns that command's own result and notifies", ()
 	assert.equal(created.state.status, "draft");
 	assert.equal(store.getState(), created.state);
 
+	const optimized = store.dispatchCommand(OPTIMIZE);
+	assert.equal(optimized.improved, true, "the store passes improved through");
+	assert.equal(typeof optimized.boundExhausted, "boolean");
+
 	const rejected = store.dispatchCommand(CREATE);
 	assert.deepEqual(codes(rejected.rejections), ["ILLEGAL_IN_STATUS"]);
 	assert.equal(store.getState().status, "draft");
-	assert.equal(notifications, 2);
+	assert.equal(rejected.improved, undefined);
+	assert.equal(notifications, 3);
 
 	unsubscribe();
 	store.dispatchCommand(RESET);
-	assert.equal(notifications, 2, "unsubscribed listeners stop firing");
+	assert.equal(notifications, 3, "unsubscribed listeners stop firing");
 	assert.deepEqual(store.getState(), createInitialState());
 });
 

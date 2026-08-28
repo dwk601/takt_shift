@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { FACTORY_FIXTURE } from "#/domain/fixture";
 import type { Schedule } from "#/domain/types";
+import { OVERTIME_CAP_MINUTES } from "#/domain/types";
 import {
 	validateFixtureSchedule,
 	validateSchedule,
@@ -19,6 +20,26 @@ const fixtureContext = {
 	calendar: FACTORY_FIXTURE.calendar,
 	protectedPlacements: [],
 };
+
+test("validation: OVERTIME_CAP_MINUTES is exported as 360", () => {
+	assert.equal(OVERTIME_CAP_MINUTES, 360);
+	assert.equal(Number.isInteger(OVERTIME_CAP_MINUTES), true);
+});
+
+test("validation: the cap message reports the exported constant", () => {
+	const placements = withPlacement(baselinePlacements(), "DOT-101", {
+		startMinute: 781,
+		endMinute: 841,
+	});
+	const violation = validateFixtureSchedule(scheduleOf(placements)).find(
+		(candidate) => candidate.code === "OVERTIME_CAP_EXCEEDED",
+	);
+	assert.ok(violation, "the cap violation exists");
+	assert.ok(
+		violation.message.includes(`${OVERTIME_CAP_MINUTES}`),
+		`message must quote the cap constant, got: ${violation.message}`,
+	);
+});
 
 test("validation: the baseline schedule is clean", () => {
 	assert.deepEqual(validateFixtureSchedule(scheduleOf(baselinePlacements())), []);

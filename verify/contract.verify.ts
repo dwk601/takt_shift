@@ -123,6 +123,87 @@ test("contract: dialog visibility is derived from in_review status", () => {
 	);
 });
 
+test("contract: the reset control is disabled while a review is open", () => {
+	const controls = read(join(srcRoot, "components/controls.tsx"));
+	const lines = controls.split("\n");
+	const resetIndex = lines.findIndex((line) => line.includes("reset_sandbox"));
+	assert.ok(resetIndex >= 0, "controls dispatch reset_sandbox");
+	const button = lines
+		.slice(Math.max(0, resetIndex - 8), resetIndex + 2)
+		.join("\n");
+	assert.ok(
+		/disabled=\{[^}]*in_review/.test(button),
+		`the reset button must be disabled when status is in_review:\n${button}`,
+	);
+});
+
+test("contract: the page behind the dialog is inert while in_review", () => {
+	const page = read(join(srcRoot, "components/sandbox-page.tsx"));
+	assert.ok(
+		/inert=\{[^}]*in_review/.test(page),
+		"the main page must be inert when status is in_review",
+	);
+});
+
+test("contract: the optimizer signals reach the UI from the dispatch result", () => {
+	const page = read(join(srcRoot, "components/sandbox-page.tsx"));
+	assert.ok(page.includes("result.improved"), "UI reads improved from result");
+	assert.ok(
+		page.includes("result.boundExhausted"),
+		"UI reads boundExhausted from result",
+	);
+});
+
+test("contract: webmcp parse failures use INVALID_INPUT", () => {
+	const source = read(join(srcRoot, "webmcp/tools.tsx"));
+	const rejectionCodes = [
+		...source.matchAll(/rejection\(\s*\n?\s*"([A-Z_]+)"/g),
+	].map((match) => match[1]);
+	assert.ok(rejectionCodes.length > 0, "parse failures produce rejections");
+	assert.deepEqual(
+		[...new Set(rejectionCodes)],
+		["INVALID_INPUT"],
+		`parse failures must use INVALID_INPUT, found ${rejectionCodes.join(", ")}`,
+	);
+	assert.equal(
+		source.includes('"ILLEGAL_IN_STATUS"'),
+		false,
+		"webmcp must not fabricate ILLEGAL_IN_STATUS for bad input",
+	);
+});
+
+test("contract: INVALID_INPUT is a declared violation code", () => {
+	const types = read(join(srcRoot, "domain/types.ts"));
+	assert.ok(
+		/ViolationCode[\s\S]*?"INVALID_INPUT"/.test(types),
+		"INVALID_INPUT belongs to the ViolationCode union",
+	);
+});
+
+test("contract: the overtime cap is the exported constant, not a literal", () => {
+	const types = read(join(srcRoot, "domain/types.ts"));
+	assert.ok(
+		/export const OVERTIME_CAP_MINUTES\s*=\s*360/.test(types),
+		"types.ts exports OVERTIME_CAP_MINUTES = 360",
+	);
+	const validation = read(join(srcRoot, "domain/validation.ts"));
+	assert.ok(
+		/OVERTIME_CAP_MINUTES/.test(validation),
+		"validation.ts uses the exported cap constant",
+	);
+	// The cap may only appear as a literal where the constant is declared.
+	// (Fixture due-dates such as `dueAtMinute: 360` are unrelated data.)
+	const capLiterals = sites(
+		sourceFiles("domain"),
+		/[<>]=?\s*360\b|\b360 minutes/,
+	).filter((site) => !site.startsWith("src/domain/types.ts"));
+	assert.deepEqual(
+		capLiterals,
+		[],
+		`hard-coded overtime cap at ${capLiterals.join(", ")}`,
+	);
+});
+
 test("contract: src/webmcp exposes no approve or commit tool name", () => {
 	const files = sourceFiles("webmcp");
 	assert.ok(files.length > 0, "src/webmcp has source files");
