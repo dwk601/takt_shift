@@ -1,0 +1,69 @@
+export type ScenarioStatus = "committed" | "draft" | "in_review";
+
+export interface Machine {
+	id: string;
+	name: string;
+	capabilities: string[];
+}
+
+export interface Order {
+	id: string;
+	color: string;
+	durationMinutes: number;
+	dueAtMinute: number;
+	protected: boolean;
+	requiredCapability: string;
+}
+
+export interface ShiftCalendar {
+	id: string;
+	shiftStartMinute: number;
+	shiftEndMinute: number;
+}
+
+export interface Placement {
+	orderId: string;
+	machineId: string;
+	startMinute: number;
+	endMinute: number;
+}
+
+export interface Schedule {
+	placements: Placement[];
+}
+
+export interface Revision {
+	number: number;
+	schedule: Schedule;
+}
+
+export interface Scenario {
+	id: string;
+	label: string;
+	status: ScenarioStatus;
+	branchedFromRevision: number;
+	schedule: Schedule;
+}
+
+export type ViolationCode =
+	| "OVERTIME_CAP_EXCEEDED"
+	| "PROTECTED_ORDER_MOVED"
+	| "MACHINE_OVERLAP"
+	| "UNKNOWN_ORDER"
+	| "UNKNOWN_MACHINE"
+	| "CAPABILITY_MISMATCH"
+	| "ILLEGAL_IN_STATUS";
+
+export interface Violation {
+	code: ViolationCode;
+	orderId?: string;
+	machineId?: string;
+	message: string;
+}
+
+export interface SandboxState {
+	status: ScenarioStatus;
+	revision: number;
+	committed: Revision;
+	scenario: Scenario | null;
+}

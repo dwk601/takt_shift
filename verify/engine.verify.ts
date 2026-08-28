@@ -1,0 +1,330 @@
+import assert from "node:assert/strict";
+import { optimize, placeOrder } from "#/domain/engine";
+import { computeKpis } from "#/domain/kpi";
+import { validateFixtureSchedule } from "#/domain/validation";
+import { run, test } from "./harness";
+import {
+	baselinePlacements,
+	clone,
+	codes,
+	draftScenario,
+	placementFor,
+	scheduleOf,
+	sequenceIndexOf,
+	withPlacement,
+} from "./support";
+
+const baselineScenario = () => draftScenario(scheduleOf(baselinePlacements()));
+
+function protectedSignature(schedule: {
+	placements: { orderId: string }[];
+}): string {
+	const placement = placementFor(
+		schedule as never,
+		"DOT-104",
+	) as unknown as Record<string, unknown>;
+	return JSON.stringify({
+		placement,
+		sequenceIndex: sequenceIndexOf(schedule as never, "DOT-104"),
+	});
+}
+
+test("optimize: two runs from the same input are deep-equal", () => {
+	const first = optimize(baselineScenario());
+	const second = optimize(baselineScenario());
+	assert.deepEqual(first.scenario, second.scenario);
+	assert.equal(first.improved, second.improved);
+	assert.deepEqual(first.violations, second.violations);
+});
+
+test("optimize: idempotent — optimize(optimize(s)) deep-equals optimize(s)", () => {
+	const once = optimize(baselineScenario());
+	const twice = optimize(once.scenario);
+	assert.deepEqual(twice.scenario, once.scenario);
+});
+
+test("optimize: a second pass reports improved false", () => {
+	const once = optimize(baselineScenario());
+	const twice = optimize(once.scenario);
+	assert.equal(twice.improved, false);
+	assert.deepEqual(twice.violations, []);
+});
+
+test("optimize: protected DOT-104 is byte-identical pre/post", () => {
+	const input = baselineScenario();
+	const before = protectedSignature(input.schedule);
+	const result = optimize(input);
+	assert.equal(protectedSignature(result.scenario.schedule), before);
+
+	const placement = placementFor(result.scenario.schedule, "DOT-104");
+	assert.deepEqual(placement, {
+		orderId: "DOT-104",
+		machineId: "LINE-B",
+		startMinute: 0,
+		endMinute: 120,
+	});
+	assert.equal(sequenceIndexOf(result.scenario.schedule, "DOT-104"), 0);
+});
+
+test("optimize: output is valid and never over the 360 minute cap", () => {
+	const result = optimize(baselineScenario());
+	assert.deepEqual(validateFixtureSchedule(result.scenario.schedule), []);
+	assert.ok(computeKpis(result.scenario.schedule).overtimeMinutes <= 360);
+});
+
+test("optimize: does not mutate its input scenario", () => {
+	const input = baselineScenario();
+	const snapshot = JSON.stringify(input);
+	optimize(input);
+	assert.equal(JSON.stringify(input), snapshot);
+});
+
+test("optimize: keeps every order placed exactly once", () => {
+	const result = optimize(baselineScenario());
+	const orderIds = result.scenario.schedule.placements
+		.map((placement) => placement.orderId)
+		.sort();
+	assert.deepEqual(orderIds, [
+		"DOT-101",
+		"DOT-102",
+		"DOT-103",
+		"DOT-104",
+		"DOT-105",
+		"DOT-106",
+		"DOT-107",
+		"DOT-108",
+		"DOT-109",
+		"DOT-110",
+	]);
+});
+
+test("optimize: never worsens the objective KPIs", () => {
+	const input = baselineScenario();
+	const before = computeKpis(input.schedule);
+	const after = computeKpis(optimize(input).scenario.schedule);
+	assert.ok(after.overtimeMinutes <= before.overtimeMinutes);
+	assert.ok(after.paintChanges <= before.paintChanges);
+	assert.ok(after.lateOrders <= before.lateOrders);
+});
+
+test("optimize: preserves scenario identity fields", () => {
+	const input = baselineScenario();
+	const result = optimize(input);
+	assert.equal(result.scenario.id, input.id);
+	assert.equal(result.scenario.label, input.label);
+	assert.equal(result.scenario.status, input.status);
+	assert.equal(result.scenario.branchedFromRevision, input.branchedFromRevision);
+});
+
+test("optimize: an already-optimal schedule is returned untouched with improved false", () => {
+	const optimal = optimize(baselineScenario()).scenario;
+	const again = optimize(clone(optimal));
+	assert.equal(again.improved, false);
+	assert.deepEqual(again.scenario, optimal);
+});
+
+test("optimize: an invalid input schedule is reported, not repaired", () => {
+	// Over the overtime cap: LINE-A last end 1000 => 520 minutes overtime.
+	const broken = draftScenario(
+		scheduleOf(
+			withPlacement(baselinePlacements(), "DOT-101", {
+				startMinute: 940,
+				endMinute: 1000,
+			}),
+		),
+	);
+	const snapshot = JSON.stringify(broken);
+	const result = optimize(broken);
+	assert.equal(result.improved, false);
+	assert.equal(JSON.stringify(result.scenario), snapshot);
+	assert.ok(
+		result.violations.some(
+			(violation) => violation.code === "OVERTIME_CAP_EXCEEDED",
+		),
+		`expected OVERTIME_CAP_EXCEEDED, got ${JSON.stringify(codes(result.violations))}`,
+	);
+});
+
+test("placeOrder: a legal move re-times the target machine and leaves others alone", () => {
+	const input = baselineScenario();
+	const result = placeOrder(input, {
+		orderId: "DOT-106",
+		machineId: "LINE-A",
+		beforeOrderId: "DOT-101",
+	});
+	assert.deepEqual(result.violations, []);
+	assert.deepEqual(placementFor(result.scenario.schedule, "DOT-106"), {
+		orderId: "DOT-106",
+		machineId: "LINE-A",
+		startMinute: 0,
+		endMinute: 75,
+	});
+	assert.deepEqual(placementFor(result.scenario.schedule, "DOT-101"), {
+		orderId: "DOT-101",
+		machineId: "LINE-A",
+		startMinute: 75,
+		endMinute: 135,
+	});
+	// LINE-C untouched.
+	assert.deepEqual(placementFor(result.scenario.schedule, "DOT-108"), {
+		orderId: "DOT-108",
+		machineId: "LINE-C",
+		startMinute: 225,
+		endMinute: 315,
+	});
+});
+
+test("placeOrder: beforeOrderId null appends onto the target machine", () => {
+	const result = placeOrder(baselineScenario(), {
+		orderId: "DOT-101",
+		machineId: "LINE-B",
+		beforeOrderId: null,
+	});
+	assert.deepEqual(result.violations, []);
+	assert.deepEqual(placementFor(result.scenario.schedule, "DOT-101"), {
+		orderId: "DOT-101",
+		machineId: "LINE-B",
+		startMinute: 210,
+		endMinute: 270,
+	});
+	// Source machine repacks from 0 without gaps.
+	assert.deepEqual(placementFor(result.scenario.schedule, "DOT-102"), {
+		orderId: "DOT-102",
+		machineId: "LINE-A",
+		startMinute: 0,
+		endMinute: 90,
+	});
+});
+
+test("placeOrder: does not mutate its input scenario", () => {
+	const input = baselineScenario();
+	const snapshot = JSON.stringify(input);
+	placeOrder(input, {
+		orderId: "DOT-101",
+		machineId: "LINE-B",
+		beforeOrderId: null,
+	});
+	assert.equal(JSON.stringify(input), snapshot);
+});
+
+test("placeOrder: moving a protected order returns the input scenario plus violations", () => {
+	const input = baselineScenario();
+	const snapshot = JSON.stringify(input);
+	const result = placeOrder(input, {
+		orderId: "DOT-104",
+		machineId: "LINE-A",
+		beforeOrderId: null,
+	});
+	assert.ok(
+		result.violations.some(
+			(violation) => violation.code === "PROTECTED_ORDER_MOVED",
+		),
+		`expected PROTECTED_ORDER_MOVED, got ${JSON.stringify(codes(result.violations))}`,
+	);
+	assert.equal(result.scenario, input, "the input scenario is returned as-is");
+	assert.equal(JSON.stringify(result.scenario), snapshot);
+});
+
+test("placeOrder: resequencing around a protected order is rejected", () => {
+	const input = baselineScenario();
+	const result = placeOrder(input, {
+		orderId: "DOT-109",
+		machineId: "LINE-B",
+		beforeOrderId: "DOT-104",
+	});
+	assert.ok(
+		result.violations.some(
+			(violation) => violation.code === "PROTECTED_ORDER_MOVED",
+		),
+		`expected PROTECTED_ORDER_MOVED, got ${JSON.stringify(codes(result.violations))}`,
+	);
+	assert.equal(result.scenario, input);
+});
+
+test("placeOrder: unknown order and unknown machine are rejected without change", () => {
+	const input = baselineScenario();
+	const unknownOrder = placeOrder(input, {
+		orderId: "DOT-999",
+		machineId: "LINE-A",
+		beforeOrderId: null,
+	});
+	assert.equal(unknownOrder.scenario, input);
+	assert.ok(
+		unknownOrder.violations.some(
+			(violation) => violation.code === "UNKNOWN_ORDER",
+		),
+		`expected UNKNOWN_ORDER, got ${JSON.stringify(codes(unknownOrder.violations))}`,
+	);
+
+	const unknownMachine = placeOrder(input, {
+		orderId: "DOT-101",
+		machineId: "LINE-Z",
+		beforeOrderId: null,
+	});
+	assert.equal(unknownMachine.scenario, input);
+	assert.ok(
+		unknownMachine.violations.some(
+			(violation) => violation.code === "UNKNOWN_MACHINE",
+		),
+		`expected UNKNOWN_MACHINE, got ${JSON.stringify(codes(unknownMachine.violations))}`,
+	);
+});
+
+test("placeOrder: an unknown beforeOrderId on the target machine is rejected", () => {
+	const input = baselineScenario();
+	const result = placeOrder(input, {
+		orderId: "DOT-101",
+		machineId: "LINE-A",
+		beforeOrderId: "DOT-108",
+	});
+	assert.ok(result.violations.length > 0, "an off-machine anchor is rejected");
+	assert.equal(result.scenario, input);
+});
+
+test("optimize: is idempotent from manually edited drafts too", () => {
+	const moves: { orderId: string; machineId: string; beforeOrderId: string | null }[] =
+		[
+			{ orderId: "DOT-101", machineId: "LINE-B", beforeOrderId: null },
+			{ orderId: "DOT-110", machineId: "LINE-A", beforeOrderId: "DOT-102" },
+			{ orderId: "DOT-108", machineId: "LINE-A", beforeOrderId: null },
+			{ orderId: "DOT-103", machineId: "LINE-B", beforeOrderId: null },
+			{ orderId: "DOT-105", machineId: "LINE-A", beforeOrderId: "DOT-101" },
+		];
+	for (const move of moves) {
+		const label = `${move.orderId}->${move.machineId}@${move.beforeOrderId}`;
+		const moved = placeOrder(baselineScenario(), move);
+		assert.deepEqual(moved.violations, [], `${label} is a legal move`);
+
+		const once = optimize(moved.scenario);
+		const twice = optimize(once.scenario);
+		assert.deepEqual(twice.scenario, once.scenario, `${label} is idempotent`);
+		assert.equal(twice.improved, false, `${label} has nothing left to improve`);
+		assert.deepEqual(
+			validateFixtureSchedule(once.scenario.schedule),
+			[],
+			`${label} optimizes to a valid schedule`,
+		);
+		assert.equal(
+			protectedSignature(once.scenario.schedule),
+			protectedSignature(moved.scenario.schedule),
+			`${label} keeps DOT-104 fixed`,
+		);
+	}
+});
+
+test("placeOrder: is deterministic for the same input", () => {
+	const first = placeOrder(baselineScenario(), {
+		orderId: "DOT-110",
+		machineId: "LINE-A",
+		beforeOrderId: "DOT-102",
+	});
+	const second = placeOrder(baselineScenario(), {
+		orderId: "DOT-110",
+		machineId: "LINE-A",
+		beforeOrderId: "DOT-102",
+	});
+	assert.deepEqual(first.scenario, second.scenario);
+	assert.deepEqual(first.violations, second.violations);
+});
+
+await run("engine");

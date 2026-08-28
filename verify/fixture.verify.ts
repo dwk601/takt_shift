@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { createInitialState, FACTORY_FIXTURE } from "#/domain/fixture";
+import type { Placement } from "#/domain/types";
+import { run, test } from "./harness";
+
+const EXPECTED_BASELINE: Placement[] = [
+	{ orderId: "DOT-101", machineId: "LINE-A", startMinute: 0, endMinute: 60 },
+	{ orderId: "DOT-102", machineId: "LINE-A", startMinute: 60, endMinute: 150 },
+	{ orderId: "DOT-106", machineId: "LINE-A", startMinute: 150, endMinute: 225 },
+	{ orderId: "DOT-104", machineId: "LINE-B", startMinute: 0, endMinute: 120 },
+	{ orderId: "DOT-109", machineId: "LINE-B", startMinute: 120, endMinute: 150 },
+	{ orderId: "DOT-107", machineId: "LINE-B", startMinute: 150, endMinute: 210 },
+	{ orderId: "DOT-103", machineId: "LINE-C", startMinute: 0, endMinute: 60 },
+	{ orderId: "DOT-105", machineId: "LINE-C", startMinute: 60, endMinute: 105 },
+	{ orderId: "DOT-110", machineId: "LINE-C", startMinute: 105, endMinute: 225 },
+	{ orderId: "DOT-108", machineId: "LINE-C", startMinute: 225, endMinute: 315 },
+];
+
+test("fixture: top-level object is frozen", () => {
+	assert.equal(Object.isFrozen(FACTORY_FIXTURE), true);
+	assert.throws(() => {
+		(FACTORY_FIXTURE as unknown as { machines: unknown }).machines = [];
+	}, TypeError);
+});
+
+test("fixture: nested object mutation throws", () => {
+	assert.throws(() => {
+		(FACTORY_FIXTURE.orders[0] as unknown as { color: string }).color = "pink";
+	}, TypeError);
+	assert.throws(() => {
+		(
+			FACTORY_FIXTURE.baseline.schedule.placements[0] as unknown as {
+				startMinute: number;
+			}
+		).startMinute = 999;
+	}, TypeError);
+	assert.throws(() => {
+		(FACTORY_FIXTURE.calendar as unknown as { shiftEndMinute: number }).shiftEndMinute = 1;
+	}, TypeError);
+});
+
+test("fixture: nested array mutation throws", () => {
+	assert.throws(() => {
+		(FACTORY_FIXTURE.orders as unknown as Placement[]).push(
+			{} as unknown as Placement,
+		);
+	}, TypeError);
+	assert.throws(() => {
+		(
+			FACTORY_FIXTURE.baseline.schedule.placements as unknown as Placement[]
+		).pop();
+	}, TypeError);
+	assert.throws(() => {
+		(FACTORY_FIXTURE.machines[0].capabilities as unknown as string[]).push(
+			"weld",
+		);
+	}, TypeError);
+});
+
+test("fixture: machines, calendar and orders match the frozen spec", () => {
+	assert.deepEqual(
+		FACTORY_FIXTURE.machines.map((machine) => machine.id),
+		["LINE-A", "LINE-B", "LINE-C"],
+	);
+	for (const machine of FACTORY_FIXTURE.machines) {
+		assert.deepEqual(machine.capabilities, ["paint"]);
+	}
+	assert.deepEqual(FACTORY_FIXTURE.calendar, {
+		id: "SHIFT-DAY",
+		shiftStartMinute: 0,
+		shiftEndMinute: 480,
+	});
+	assert.deepEqual(
+		FACTORY_FIXTURE.orders.map((order) => [
+			order.id,
+			order.color,
+			order.durationMinutes,
+			order.dueAtMinute,
+			order.protected,
+		]),
+		[
+			["DOT-101", "red", 60, 480, false],
+			["DOT-102", "red", 90, 480, false],
+			["DOT-103", "blue", 60, 420, false],
+			["DOT-104", "white", 120, 480, true],
+			["DOT-105", "blue", 45, 360, false],
+			["DOT-106", "red", 75, 540, false],
+			["DOT-107", "green", 60, 480, false],
+			["DOT-108", "green", 90, 600, false],
+			["DOT-109", "white", 30, 240, false],
+			["DOT-110", "blue", 120, 720, false],
+		],
+	);
+	for (const order of FACTORY_FIXTURE.orders) {
+		assert.equal(order.requiredCapability, "paint");
+	}
+});
+
+test("fixture: DOT-104 is the only protected order", () => {
+	const protectedIds = FACTORY_FIXTURE.orders
+		.filter((order) => order.protected)
+		.map((order) => order.id);
+	assert.deepEqual(protectedIds, ["DOT-104"]);
+	assert.equal(
+		FACTORY_FIXTURE.orders.find((order) => order.id === "DOT-104")?.protected,
+		true,
+	);
+});
+
+test("fixture: baseline revision 1 matches the frozen schedule", () => {
+	assert.equal(FACTORY_FIXTURE.baseline.number, 1);
+	assert.deepEqual(
+		FACTORY_FIXTURE.baseline.schedule.placements,
+		EXPECTED_BASELINE,
+	);
+	for (const placement of FACTORY_FIXTURE.baseline.schedule.placements) {
+		const order = FACTORY_FIXTURE.orders.find(
+			(candidate) => candidate.id === placement.orderId,
+		);
+		assert.ok(order, `order ${placement.orderId} exists`);
+		assert.equal(
+			placement.endMinute - placement.startMinute,
+			order.durationMinutes,
+		);
+	}
+});
+
+test("createInitialState: status committed, revision 1, no scenario", () => {
+	const state = createInitialState();
+	assert.equal(state.status, "committed");
+	assert.equal(state.revision, 1);
+	assert.equal(state.committed.number, 1);
+	assert.equal(state.scenario, null);
+	assert.deepEqual(state.committed.schedule.placements, EXPECTED_BASELINE);
+});
+
+test("createInitialState: two calls are deep-equal", () => {
+	assert.deepEqual(createInitialState(), createInitialState());
+});
+
+test("createInitialState: two calls share no object identity", () => {
+	const first = createInitialState();
+	const second = createInitialState();
+	assert.notEqual(first, second);
+	assert.notEqual(first.committed, second.committed);
+	assert.notEqual(first.committed.schedule, second.committed.schedule);
+	assert.notEqual(
+		first.committed.schedule.placements,
+		second.committed.schedule.placements,
+	);
+	for (let index = 0; index < first.committed.schedule.placements.length; index += 1) {
+		assert.notEqual(
+			first.committed.schedule.placements[index],
+			second.committed.schedule.placements[index],
+		);
+	}
+});
+
+test("createInitialState: clone is detached from the frozen fixture", () => {
+	const state = createInitialState();
+	assert.notEqual(
+		state.committed.schedule,
+		FACTORY_FIXTURE.baseline.schedule,
+		"committed schedule must not alias the frozen fixture",
+	);
+	assert.equal(Object.isFrozen(state.committed.schedule), false);
+	assert.equal(
+		Object.isFrozen(state.committed.schedule.placements[0]),
+		false,
+	);
+
+	state.committed.schedule.placements[0].startMinute = 42;
+	assert.equal(FACTORY_FIXTURE.baseline.schedule.placements[0].startMinute, 0);
+	assert.equal(createInitialState().committed.schedule.placements[0].startMinute, 0);
+});
+
+test("createInitialState: output is JSON-serializable plain data", () => {
+	const state = createInitialState();
+	assert.deepEqual(JSON.parse(JSON.stringify(state)), state);
+});
+
+await run("fixture");
