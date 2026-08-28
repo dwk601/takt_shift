@@ -42,7 +42,7 @@ The `/data` bind mount is durable, not recoverable. Use SQLite's online backup, 
 sqlite3 /data/takt.db ".backup /backups/takt-<timestamp>.db"
 ```
 
-Store backups outside the app's `/data` mount, for example in `/var/backups/takt_shift` on the host. The command must run where `sqlite3` can see the live file. With the bind mount `/var/lib/takt_shift/takt.db` → `/data/takt.db`, prefer running the backup on the host so it does not require a second container:
+Store backups outside the app's `/data` mount, for example in `/var/backups/takt_shift` on the host. The command must run where `sqlite3` can see the live file. With the directory bind mount `/var/lib/takt_shift` → `/data`, the live file is at `/var/lib/takt_shift/takt.db` on the host, so prefer running the backup there so it does not require a second container:
 
 ```bash
 sqlite3 /var/lib/takt_shift/takt.db ".backup /var/backups/takt_shift/takt-<timestamp>.db"

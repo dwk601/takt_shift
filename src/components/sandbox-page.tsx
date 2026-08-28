@@ -58,7 +58,15 @@ export function SandboxPage() {
 
 		if (!isInReview && wasInReview) {
 			const opener = reviewOpenerRef.current ?? findReviewControl();
-			if (opener?.isConnected) opener.focus();
+			if (opener?.isConnected && !opener.disabled) {
+				opener.focus();
+			} else {
+				const main = document.querySelector<HTMLElement>("main");
+				if (main) {
+					main.tabIndex = -1;
+					main.focus();
+				}
+			}
 			reviewOpenerRef.current = null;
 		}
 
