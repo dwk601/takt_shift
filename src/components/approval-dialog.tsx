@@ -25,34 +25,30 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 	if (!scenario || !comparison) return null;
 
 	return (
-		<div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-sm">
+		<div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-scrim p-4">
 			<div
 				aria-labelledby="approval-dialog-title"
 				aria-modal="true"
-				className="island-shell my-auto w-full max-w-3xl rounded-3xl p-5 shadow-2xl sm:p-7"
+				className="dialog-enter my-auto w-full max-w-3xl rounded border border-line bg-surface p-5 text-fg sm:p-7"
 				role="dialog"
 			>
 				<div className="flex flex-wrap items-start justify-between gap-4">
 					<div>
-						<p className="island-kicker">Human checkpoint</p>
-						<h2
-							className="display-title mt-1 text-3xl font-bold"
-							id="approval-dialog-title"
-						>
+						<h2 className="text-xl font-semibold" id="approval-dialog-title">
 							Review before commit
 						</h2>
-						<p className="mt-2 max-w-xl text-sm leading-6 text-slate-600 dark:text-slate-300">
+						<p className="mt-2 max-w-xl text-sm leading-6 text-fg-muted">
 							{scenario.label} is ready for a human decision. This diff is
 							recomputed from the current committed baseline.
 						</p>
 					</div>
-					<span className="rounded-full bg-amber-200/80 px-3 py-1.5 text-xs font-extrabold uppercase tracking-[0.12em] text-amber-950 dark:bg-amber-300/20 dark:text-amber-100">
+					<span className="rounded-sm border border-warn/30 bg-warn/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-warn">
 						Awaiting decision
 					</span>
 				</div>
 
-				<div className="mt-6 rounded-2xl border border-slate-900/10 bg-white/60 p-4 dark:border-white/10 dark:bg-white/5">
-					<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+				<div className="mt-6 rounded border border-line bg-surface-raised p-4">
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
 						{(
 							[
 								["Makespan", comparison.kpis.makespanMinutes],
@@ -63,20 +59,20 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 							] as const
 						).map(([label, metric]) => (
 							<div key={label}>
-								<p className="text-xs font-extrabold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-300">
+								<p className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
 									{label}
 								</p>
-								<p className="mt-1 text-sm font-bold">
+								<p className="mt-1 font-mono text-sm font-semibold tabular-nums text-fg">
 									{metric.before} → {metric.after} ({signed(metric.delta)})
 								</p>
 							</div>
 						))}
 					</div>
-					<div className="mt-4 border-t border-slate-900/10 pt-4 text-sm dark:border-white/10">
-						<p className="font-bold">
+					<div className="mt-4 border-t border-line pt-4 text-sm">
+						<p className="font-semibold text-fg">
 							{comparison.changes.length} order-level changes
 						</p>
-						<p className="mt-1 text-slate-600 dark:text-slate-300">
+						<p className="mt-1 text-fg-muted">
 							Protected orders cannot move. Overtime above 360 minutes is
 							invalid.
 						</p>
@@ -84,14 +80,16 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 				</div>
 
 				{comparison.violations.length > 0 && (
-					<div className="mt-4 rounded-2xl border border-red-300/60 bg-red-50/80 p-4 text-sm text-red-950 dark:border-red-400/30 dark:bg-red-950/30 dark:text-red-100">
+					<div className="mt-4 rounded border border-danger bg-danger/10 p-4 text-sm text-danger">
 						<p className="font-extrabold">
 							This candidate cannot be committed.
 						</p>
 						<ul className="mt-2 space-y-1">
 							{comparison.violations.map((violation) => (
 								<li key={`${violation.code}-${violation.orderId ?? ""}`}>
-									<strong className="mr-2">{violation.code}</strong>
+									<strong className="mr-2 font-mono font-semibold">
+										{violation.code}
+									</strong>
 									{violation.message}
 								</li>
 							))}
@@ -101,7 +99,7 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 
 				<div className="mt-6 flex flex-wrap justify-end gap-3">
 					<button
-						className="rounded-xl border border-slate-900/15 bg-white/70 px-4 py-2.5 text-sm font-extrabold text-slate-800 shadow-sm hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
+						className="rounded border border-transparent bg-transparent px-4 py-2.5 text-sm font-semibold text-fg-muted outline-none hover:bg-surface-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px ui-transition"
 						onClick={() =>
 							onCommandResult(dispatchCommand({ type: "reject_review" }))
 						}
@@ -110,7 +108,7 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 						Reject and return to draft
 					</button>
 					<button
-						className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+						className="rounded border border-accent bg-accent px-5 py-2.5 text-sm font-semibold text-accent-fg outline-none hover:bg-accent/90 focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px ui-transition disabled:cursor-not-allowed disabled:opacity-45"
 						disabled={!diffRendered || comparison.violations.length > 0}
 						onClick={() => {
 							if (!comparison) return;
