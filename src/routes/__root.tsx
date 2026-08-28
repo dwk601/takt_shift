@@ -13,10 +13,28 @@ export const Route = createRootRoute({
 				content: "width=device-width, initial-scale=1",
 			},
 			{
+				name: "color-scheme",
+				content: "light dark",
+			},
+			{
 				title: "TanStack Start Starter",
 			},
 		],
 		links: [
+			{
+				rel: "preload",
+				as: "font",
+				type: "font/woff2",
+				crossOrigin: "",
+				href: "/fonts/geist-variable.woff2",
+			},
+			{
+				rel: "preload",
+				as: "font",
+				type: "font/woff2",
+				crossOrigin: "",
+				href: "/fonts/geist-mono-variable.woff2",
+			},
 			{
 				rel: "stylesheet",
 				href: appCss,
