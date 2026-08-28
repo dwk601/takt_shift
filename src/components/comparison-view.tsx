@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { diffAgainstBaseline } from "../domain/diff";
 import type { SandboxState } from "../domain/types";
 
@@ -13,8 +14,24 @@ const KPI_LABELS = [
 	["onTimeOrders", "On time"],
 ] as const;
 
+type KpiKey = (typeof KPI_LABELS)[number][0];
+
+const KPI_DIRECTION: Record<KpiKey, "lower" | "higher"> = {
+	makespanMinutes: "lower",
+	overtimeMinutes: "lower",
+	paintChanges: "lower",
+	lateOrders: "lower",
+	onTimeOrders: "higher",
+};
+
 function signed(value: number): string {
 	return value > 0 ? `+${value}` : `${value}`;
+}
+
+function deltaTone(key: KpiKey, delta: number): string {
+	if (delta === 0) return "text-fg-muted";
+	const improved = KPI_DIRECTION[key] === "lower" ? delta < 0 : delta > 0;
+	return improved ? "text-ok" : "text-danger";
 }
 
 export function ComparisonView({ state }: ComparisonViewProps) {
@@ -22,67 +39,71 @@ export function ComparisonView({ state }: ComparisonViewProps) {
 
 	const comparison = diffAgainstBaseline(state.scenario, state.committed);
 	return (
-		<section className="island-shell rounded-3xl p-5 sm:p-6">
+		<section className="font-sans text-fg">
 			<div className="flex flex-wrap items-end justify-between gap-3">
-				<div>
-					<p className="island-kicker">Baseline comparison</p>
-					<h2 className="display-title mt-1 text-2xl font-bold">
-						What will change?
-					</h2>
-				</div>
-				<p className="text-right text-xs text-slate-500 dark:text-slate-300">
-					Branched from revision {state.scenario.branchedFromRevision}
+				<h2 className="text-xl font-semibold">What will change?</h2>
+				<p className="text-right text-xs text-fg-muted">
+					Branched from revision{" "}
+					<span className="font-mono tabular-nums">
+						{state.scenario.branchedFromRevision}
+					</span>
 				</p>
 			</div>
 
-			<div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+			<div className="mt-5 grid grid-cols-1 divide-y divide-line border-y border-line md:grid-cols-5 md:divide-x md:divide-y-0">
 				{KPI_LABELS.map(([key, label]) => {
 					const metric = comparison.kpis[key];
 					return (
 						<div
-							className="rounded-2xl border border-slate-900/10 bg-white/60 p-3 dark:border-white/10 dark:bg-white/5"
+							className="py-4 md:px-4 md:py-5 md:first:pl-0 md:last:pr-0"
 							key={key}
 						>
-							<p className="text-xs font-extrabold uppercase tracking-[0.1em] text-slate-500 dark:text-slate-300">
-								{label}
-							</p>
-							<p className="mt-2 text-sm font-bold">
-								{metric.before} → {metric.after}{" "}
-								<span className="text-slate-500 dark:text-slate-300">
-									({signed(metric.delta)})
+							<p className="text-xs text-fg-muted">{label}</p>
+							<p className="mt-2 flex items-baseline gap-2 font-mono tabular-nums text-sm text-fg">
+								<span>{metric.before}</span>
+								<span aria-hidden="true" className="text-fg-muted">
+									→
 								</span>
+								<span>{metric.after}</span>
+							</p>
+							<p
+								className={`mt-1 font-mono tabular-nums text-sm ${deltaTone(key, metric.delta)}`}
+							>
+								Δ {signed(metric.delta)}
 							</p>
 						</div>
 					);
 				})}
 			</div>
 
-			<div className="mt-5 grid gap-5 lg:grid-cols-[1.3fr_1fr]">
+			<div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
 				<div>
-					<h3 className="text-sm font-extrabold uppercase tracking-[0.12em] text-slate-600 dark:text-slate-300">
-						Order changes ({comparison.changes.length})
+					<h3 className="text-sm font-semibold text-fg">
+						Order changes{" "}
+						<span className="font-mono tabular-nums text-fg-muted">
+							({comparison.changes.length})
+						</span>
 					</h3>
 					{comparison.changes.length === 0 ? (
-						<p className="mt-3 rounded-2xl bg-emerald-50/70 p-4 text-sm text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-100">
+						<p className="mt-3 border-y border-line py-4 text-sm text-fg-muted">
 							No order-level changes from the committed revision.
 						</p>
 					) : (
-						<ul className="mt-3 space-y-2">
+						<ul className="mt-3 divide-y divide-line border-y border-line">
 							{comparison.changes.map((change) => (
-								<li
-									className="rounded-2xl border border-slate-900/10 bg-white/55 p-3 text-sm dark:border-white/10 dark:bg-white/5"
-									key={change.orderId}
-								>
+								<li className="py-3 text-sm" key={change.orderId}>
 									<div className="flex flex-wrap items-center justify-between gap-2">
-										<strong>{change.orderId}</strong>
-										<span className="rounded-full bg-teal-100/80 px-2 py-1 text-xs font-extrabold capitalize text-teal-950 dark:bg-teal-300/20 dark:text-teal-100">
+										<strong className="font-mono tabular-nums font-semibold">
+											{change.orderId}
+										</strong>
+										<span className="rounded-sm border border-line bg-surface-raised px-2 py-1 text-xs font-medium capitalize text-fg-muted">
 											{change.kind}
 										</span>
 									</div>
-									<p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+									<p className="mt-2 font-mono tabular-nums text-xs text-fg-muted">
 										{change.from.machineId || "unplaced"}{" "}
-										{change.from.startMinute}–{change.from.endMinute} →{" "}
-										{change.to.machineId || "unplaced"} {change.to.startMinute}–
+										{change.from.startMinute}-{change.from.endMinute} →{" "}
+										{change.to.machineId || "unplaced"} {change.to.startMinute}-
 										{change.to.endMinute}
 									</p>
 								</li>
@@ -90,24 +111,33 @@ export function ComparisonView({ state }: ComparisonViewProps) {
 						</ul>
 					)}
 				</div>
+
 				<div>
-					<h3 className="text-sm font-extrabold uppercase tracking-[0.12em] text-slate-600 dark:text-slate-300">
-						Constraint check
-					</h3>
+					<h3 className="text-sm font-semibold text-fg">Constraint check</h3>
 					{comparison.violations.length === 0 ? (
-						<p className="mt-3 rounded-2xl bg-emerald-50/70 p-4 text-sm text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-100">
-							Valid candidate: protected placements are locked and overtime is
-							within the 360-minute cap.
+						<p className="mt-3 flex items-start gap-2 border border-ok bg-ok/10 p-4 text-sm text-ok">
+							<Check
+								aria-hidden="true"
+								className="mt-0.5 size-4 shrink-0"
+								strokeWidth={1.5}
+							/>
+							<span>
+								Valid candidate: protected placements are locked and overtime is
+								within the <span className="font-mono tabular-nums">360</span>
+								-minute cap.
+							</span>
 						</p>
 					) : (
-						<ul className="mt-3 space-y-2 text-sm text-red-950 dark:text-red-100">
+						<ul className="mt-3 divide-y divide-line border border-danger bg-danger/10 text-sm text-danger">
 							{comparison.violations.map((violation) => (
 								<li
-									className="rounded-2xl border border-red-300/50 bg-red-50/75 p-3 dark:border-red-300/20 dark:bg-red-950/25"
+									className="p-3"
 									key={`${violation.code}-${violation.orderId ?? ""}-${violation.machineId ?? ""}-${violation.message}`}
 								>
-									<strong className="mr-2">{violation.code}</strong>
-									{violation.message}
+									<strong className="mr-2 font-mono tabular-nums">
+										{violation.code}
+									</strong>
+									<span>{violation.message}</span>
 								</li>
 							))}
 						</ul>

@@ -1,0 +1,475 @@
+/**
+ * Visual restyle guards for the KPI row and the comparison view.
+ *
+ * Two layers:
+ *  - source assertions (class contract from the visual rebuild brief)
+ *  - render assertions (the delta polarity map actually colours deltas)
+ *
+ * Run with `npx tsx verify/visual-metrics.verify.ts`.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ComparisonView } from "#/components/comparison-view";
+import { KpiPanel } from "#/components/kpi-panel";
+import { computeKpis } from "#/domain/kpi";
+import type { Placement, SandboxState, Schedule } from "#/domain/types";
+import { run, test } from "./harness";
+
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+
+function readSource(relativePath: string): string {
+	return readFileSync(join(repoRoot, relativePath), "utf8");
+}
+
+const KPI_PANEL_PATH = "src/components/kpi-panel.tsx";
+const COMPARISON_PATH = "src/components/comparison-view.tsx";
+const kpiPanelSource = readSource(KPI_PANEL_PATH);
+const comparisonSource = readSource(COMPARISON_PATH);
+
+const KPI_LABELS = [
+	"Makespan",
+	"Overtime",
+	"Paint changes",
+	"Late orders",
+	"On time",
+] as const;
+
+const EN_DASH = "\u2013";
+const EM_DASH = "\u2014";
+
+/** Every `className="..."` / `class="..."` literal in a source or markup string. */
+function classLists(source: string): string[] {
+	return Array.from(source.matchAll(/class(?:Name)?="([^"]*)"/g)).map(
+		(match) => match[1],
+	);
+}
+
+function placement(
+	orderId: string,
+	machineId: string,
+	startMinute: number,
+	endMinute: number,
+): Placement {
+	return { orderId, machineId, startMinute, endMinute };
+}
+
+/** Small, on-time, single-machine schedule: 1 order, no overtime, no paint change. */
+const LEAN_SCHEDULE: Schedule = {
+	placements: [placement("DOT-101", "LINE-A", 0, 60)],
+};
+
+/**
+ * Strictly "more of everything" schedule: every KPI (including onTimeOrders)
+ * moves up versus LEAN_SCHEDULE, which is what makes the polarity map
+ * observable - four keys must read danger while onTimeOrders reads ok.
+ */
+const BUSY_SCHEDULE: Schedule = {
+	placements: [
+		placement("DOT-101", "LINE-A", 0, 60),
+		placement("DOT-103", "LINE-A", 60, 120),
+		placement("DOT-109", "LINE-A", 120, 150),
+		placement("DOT-105", "LINE-B", 400, 445),
+		placement("DOT-110", "LINE-C", 400, 520),
+	],
+};
+
+function stateOf(
+	committedSchedule: Schedule,
+	scenarioSchedule: Schedule,
+	status: SandboxState["status"] = "draft",
+): SandboxState {
+	return {
+		status,
+		revision: 1,
+		committed: { number: 1, schedule: committedSchedule },
+		scenario: {
+			id: "sandbox-1",
+			label: "Verify scenario",
+			status: status === "committed" ? "committed" : status,
+			branchedFromRevision: 1,
+			schedule: scenarioSchedule,
+		},
+	};
+}
+
+function renderComparison(state: SandboxState): string {
+	return renderToStaticMarkup(createElement(ComparisonView, { state }));
+}
+
+/** Markup for the 5-up metric row only, so the constraint block cannot leak tones. */
+function metricRowMarkup(markup: string): string {
+	const end = markup.indexOf("Order changes");
+	return end === -1 ? markup : markup.slice(0, end);
+}
+
+function metricSegment(markup: string, label: string): string {
+	const row = metricRowMarkup(markup);
+	const start = row.indexOf(`>${label}<`);
+	assert.notEqual(start, -1, `metric label ${label} is missing from the row`);
+	const nextStarts = KPI_LABELS.map((other) => row.indexOf(`>${other}<`))
+		.filter((index) => index > start)
+		.sort((left, right) => left - right);
+	return row.slice(start, nextStarts[0] ?? row.length);
+}
+
+/** Classes on the element whose text renders the signed delta for `label`. */
+function deltaClasses(markup: string, label: string, delta: number): string {
+	const segment = metricSegment(markup, label);
+	const signedText = delta > 0 ? `+${delta}` : `${delta}`;
+	const owners = Array.from(
+		segment.matchAll(/class="([^"]*)"[^>]*>([^<]*)/g),
+	).filter((match) => match[2].includes(signedText));
+	assert.equal(
+		owners.length,
+		1,
+		`expected exactly one element rendering the signed delta ${signedText} for ${label}, got ${owners.length}`,
+	);
+	return owners[0][1];
+}
+
+function assertTone(
+	markup: string,
+	label: string,
+	delta: number,
+	expected: "text-ok" | "text-danger",
+): void {
+	const forbidden = expected === "text-ok" ? "text-danger" : "text-ok";
+	const classes = deltaClasses(markup, label, delta);
+	assert.ok(
+		classes.split(/\s+/).includes(expected),
+		`${label} delta ${delta} must render ${expected}, got "${classes}"`,
+	);
+	assert.ok(
+		!classes.split(/\s+/).includes(forbidden),
+		`${label} delta ${delta} must not render ${forbidden}, got "${classes}"`,
+	);
+}
+
+/* ------------------------------------------------------------------ *
+ * kpi-panel.tsx
+ * ------------------------------------------------------------------ */
+
+test("kpi-panel: still derives values from computeKpis(schedule)", () => {
+	assert.match(
+		kpiPanelSource,
+		/computeKpis\(\s*schedule\s*\)/,
+		"kpi-panel must keep calling computeKpis(schedule)",
+	);
+	assert.match(
+		kpiPanelSource,
+		/import\s*\{\s*computeKpis\s*\}\s*from\s*"\.\.\/domain\/kpi"/,
+		"kpi-panel must import computeKpis from the domain layer",
+	);
+});
+
+test("kpi-panel: renders all five KPI labels with domain values", () => {
+	const markup = renderToStaticMarkup(
+		createElement(KpiPanel, { schedule: BUSY_SCHEDULE }),
+	);
+	for (const label of KPI_LABELS) {
+		assert.ok(
+			markup.includes(`>${label}<`),
+			`kpi-panel must render the "${label}" label`,
+		);
+	}
+	const kpis = computeKpis(BUSY_SCHEDULE);
+	for (const [label, value] of [
+		["Makespan", kpis.makespanMinutes],
+		["Overtime", kpis.overtimeMinutes],
+		["Paint changes", kpis.paintChanges],
+		["Late orders", kpis.lateOrders],
+		["On time", kpis.onTimeOrders],
+	] as const) {
+		assert.ok(
+			metricSegment(markup, label).includes(String(value)),
+			`kpi-panel must render ${value} for ${label}`,
+		);
+	}
+});
+
+test("kpi-panel: no island chrome and no dark: variant", () => {
+	for (const banned of ["island-kicker", "island-shell", "dark:"]) {
+		assert.ok(
+			!kpiPanelSource.includes(banned),
+			`kpi-panel must not contain "${banned}"`,
+		);
+	}
+});
+
+test("kpi-panel: values use font-mono", () => {
+	assert.ok(
+		kpiPanelSource.includes("font-mono"),
+		"kpi-panel must render domain numbers in font-mono",
+	);
+	const markup = renderToStaticMarkup(
+		createElement(KpiPanel, { schedule: LEAN_SCHEDULE }),
+	);
+	const monoClassLists = classLists(markup).filter((list) =>
+		list.split(/\s+/).includes("font-mono"),
+	);
+	assert.ok(
+		monoClassLists.length >= KPI_LABELS.length,
+		`each of the ${KPI_LABELS.length} KPI values needs font-mono, found ${monoClassLists.length} mono elements`,
+	);
+});
+
+test("kpi-panel: metric grid declares a single-column fallback and a 5-up md/xl variant", () => {
+	const grids = classLists(kpiPanelSource).filter((list) =>
+		list.split(/\s+/).includes("grid"),
+	);
+	assert.ok(grids.length > 0, "kpi-panel must declare a grid container");
+	const row = grids.find((list) => /(?:md|lg|xl):grid-cols-5/.test(list));
+	assert.ok(
+		row,
+		`kpi-panel needs a 5-column md/xl grid, saw: ${JSON.stringify(grids)}`,
+	);
+	assert.ok(
+		row.split(/\s+/).includes("grid-cols-1"),
+		`the 5-up grid must declare grid-cols-1 in the same className, got "${row}"`,
+	);
+});
+
+/* ------------------------------------------------------------------ *
+ * comparison-view.tsx
+ * ------------------------------------------------------------------ */
+
+test("comparison-view: still diffs against the committed baseline", () => {
+	assert.match(
+		comparisonSource,
+		/import\s*\{\s*diffAgainstBaseline\s*\}\s*from\s*"\.\.\/domain\/diff"/,
+		"comparison-view must import diffAgainstBaseline from the domain layer",
+	);
+	assert.match(
+		comparisonSource,
+		/diffAgainstBaseline\(\s*state\.scenario\s*,\s*state\.committed\s*,?\s*\)/,
+		"comparison-view must diff the scenario against state.committed",
+	);
+});
+
+test("comparison-view: early-returns null when status is committed", () => {
+	assert.match(
+		comparisonSource,
+		/if\s*\(![^)]*state\.scenario[^)]*state\.status\s*===\s*"committed"\)\s*return null;/,
+		'the `!state.scenario || state.status === "committed"` early return must stay',
+	);
+	assert.equal(
+		renderComparison(stateOf(LEAN_SCHEDULE, BUSY_SCHEDULE, "committed")),
+		"",
+		"a committed sandbox must render nothing",
+	);
+	const noScenario: SandboxState = {
+		...stateOf(LEAN_SCHEDULE, BUSY_SCHEDULE),
+		scenario: null,
+	};
+	assert.equal(
+		renderComparison(noScenario),
+		"",
+		"a sandbox without a scenario must render nothing",
+	);
+});
+
+test("comparison-view: deltas stay printed via signed()", () => {
+	assert.ok(
+		comparisonSource.includes("signed("),
+		"comparison-view must keep printing signed(delta)",
+	);
+	const markup = renderComparison(stateOf(LEAN_SCHEDULE, BUSY_SCHEDULE));
+	assert.ok(
+		metricRowMarkup(markup).includes("+460"),
+		"the signed makespan delta must be visible text, not colour alone",
+	);
+	const negative = renderComparison(stateOf(BUSY_SCHEDULE, LEAN_SCHEDULE));
+	assert.ok(
+		metricRowMarkup(negative).includes("-460"),
+		"negative deltas must render with an ASCII minus sign",
+	);
+});
+
+test("comparison-view: polarity map lives in this file and flips for onTimeOrders", () => {
+	const keys = [
+		"makespanMinutes",
+		"overtimeMinutes",
+		"paintChanges",
+		"lateOrders",
+		"onTimeOrders",
+	] as const;
+	for (const key of keys) {
+		assert.ok(
+			comparisonSource.includes(key),
+			`comparison-view must handle the ${key} KPI key`,
+		);
+	}
+	for (const tone of ["text-ok", "text-danger"]) {
+		assert.ok(
+			comparisonSource.includes(tone),
+			`comparison-view must be able to render ${tone}`,
+		);
+	}
+
+	// Either a literal direction/polarity map, or explicit onTimeOrders branching.
+	const mapped = new Map<string, string>();
+	for (const key of keys) {
+		const match = comparisonSource.match(
+			new RegExp(`\\b${key}\\s*:\\s*("[^"]*"|'[^']*'|[\\w.]+)`),
+		);
+		if (match) mapped.set(key, match[1]);
+	}
+	const branched =
+		/onTimeOrders["']?\s*(?:===|==)/.test(comparisonSource) ||
+		/case\s+["']onTimeOrders["']/.test(comparisonSource);
+	if (!branched) {
+		assert.equal(
+			mapped.size,
+			keys.length,
+			`comparison-view needs an explicit polarity entry per KPI key, mapped: ${JSON.stringify([...mapped])}`,
+		);
+		const lowerBetter = keys
+			.filter((key) => key !== "onTimeOrders")
+			.map((key) => mapped.get(key));
+		assert.equal(
+			new Set(lowerBetter).size,
+			1,
+			`the four lower-is-better KPIs must share one polarity, got ${JSON.stringify(lowerBetter)}`,
+		);
+		assert.notEqual(
+			mapped.get("onTimeOrders"),
+			lowerBetter[0],
+			"onTimeOrders must carry the opposite polarity to the lower-is-better KPIs",
+		);
+	}
+});
+
+test("comparison-view: rising deltas read danger except onTimeOrders", () => {
+	const markup = renderComparison(stateOf(LEAN_SCHEDULE, BUSY_SCHEDULE));
+	assertTone(markup, "Makespan", 460, "text-danger");
+	assertTone(markup, "Overtime", 40, "text-danger");
+	assertTone(markup, "Paint changes", 2, "text-danger");
+	assertTone(markup, "Late orders", 1, "text-danger");
+	assertTone(markup, "On time", 3, "text-ok");
+});
+
+test("comparison-view: falling deltas read ok except onTimeOrders", () => {
+	const markup = renderComparison(stateOf(BUSY_SCHEDULE, LEAN_SCHEDULE));
+	assertTone(markup, "Makespan", -460, "text-ok");
+	assertTone(markup, "Overtime", -40, "text-ok");
+	assertTone(markup, "Paint changes", -2, "text-ok");
+	assertTone(markup, "Late orders", -1, "text-ok");
+	assertTone(markup, "On time", -3, "text-danger");
+});
+
+test("comparison-view: zero deltas stay muted", () => {
+	const markup = renderComparison(stateOf(BUSY_SCHEDULE, BUSY_SCHEDULE));
+	const row = metricRowMarkup(markup);
+	assert.ok(
+		!row.includes("text-ok") && !row.includes("text-danger"),
+		"an unchanged scenario must not colour any delta",
+	);
+	for (const label of KPI_LABELS) {
+		const classes = deltaClasses(markup, label, 0);
+		assert.ok(
+			classes.split(/\s+/).includes("text-fg-muted"),
+			`${label} zero delta must render text-fg-muted, got "${classes}"`,
+		);
+	}
+});
+
+test("comparison-view: no en-dash or em-dash anywhere in the file", () => {
+	assert.ok(
+		!comparisonSource.includes(EN_DASH),
+		`comparison-view must not contain an en-dash (${EN_DASH})`,
+	);
+	assert.ok(
+		!comparisonSource.includes(EM_DASH),
+		`comparison-view must not contain an em-dash (${EM_DASH})`,
+	);
+	const markup = renderComparison(stateOf(LEAN_SCHEDULE, BUSY_SCHEDULE));
+	assert.ok(
+		!markup.includes(EN_DASH) && !markup.includes(EM_DASH),
+		"rendered comparison copy must use ASCII hyphens for placement ranges",
+	);
+	assert.match(
+		markup,
+		/\d+-\d+/,
+		"placement ranges must render as {start}-{end}",
+	);
+});
+
+test("comparison-view: no dark: variant and no island-kicker", () => {
+	for (const banned of ["island-kicker", "island-shell", "dark:"]) {
+		assert.ok(
+			!comparisonSource.includes(banned),
+			`comparison-view must not contain "${banned}"`,
+		);
+	}
+});
+
+test("comparison-view: grids declare a < md single-column fallback", () => {
+	const grids = classLists(comparisonSource).filter((list) =>
+		list.split(/\s+/).includes("grid"),
+	);
+	assert.ok(grids.length > 0, "comparison-view must declare grid containers");
+	for (const list of grids) {
+		assert.ok(
+			list.split(/\s+/).includes("grid-cols-1"),
+			`every multi-column grid must declare grid-cols-1 in the same className, got "${list}"`,
+		);
+	}
+	const twoColumn = grids.find((list) => /(?:md|lg|xl):grid-cols-2/.test(list));
+	assert.ok(
+		twoColumn,
+		`the changes / constraint diff must stay two-column above the fallback, saw: ${JSON.stringify(grids)}`,
+	);
+});
+
+/* ------------------------------------------------------------------ *
+ * domain layer untouched
+ * ------------------------------------------------------------------ */
+
+test("domain: diff.ts and kpi.ts are unchanged versus main", () => {
+	const result = spawnSync(
+		"git",
+		["diff", "main", "--", "src/domain/diff.ts", "src/domain/kpi.ts"],
+		{ cwd: repoRoot, encoding: "utf8" },
+	);
+	assert.equal(
+		result.status,
+		0,
+		`git diff failed:\n${result.stdout}\n${result.stderr}`,
+	);
+	assert.equal(
+		result.stdout.trim(),
+		"",
+		`this visual branch must not change the KPI or diff math:\n${result.stdout}`,
+	);
+});
+
+test("domain: the visual branch only touches component files", () => {
+	const result = spawnSync("git", ["diff", "--name-only", "main"], {
+		cwd: repoRoot,
+		encoding: "utf8",
+	});
+	assert.equal(result.status, 0, `git diff failed:\n${result.stderr}`);
+	const changed = result.stdout
+		.split("\n")
+		.map((line) => line.trim())
+		.filter(Boolean)
+		.filter((path) => path.startsWith("src/"));
+	const offenders = changed.filter(
+		(path) =>
+			path.startsWith("src/domain/") ||
+			path.startsWith("src/state/") ||
+			path.startsWith("src/webmcp/"),
+	);
+	assert.deepEqual(
+		offenders,
+		[],
+		`a visual task must not touch the domain, state, or webmcp layers: ${offenders.join(", ")}`,
+	);
+});
+
+await run("visual-metrics");
