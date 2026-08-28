@@ -32,7 +32,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-	:root {
+	:root:not([data-theme]) {
 		--bg: #0f0f11;
 		--surface: #17171a;
 		--surface-raised: #1e1e22;
@@ -46,6 +46,29 @@
 		--warn: #e0b544;
 		--danger: #f28b82;
 	}
+
+	:root:not([data-theme]) .theme-icon-light {
+		display: none;
+	}
+
+	:root:not([data-theme]) .theme-icon-dark {
+		display: block;
+	}
+}
+
+:root[data-theme="dark"] {
+	--bg: #0f0f11;
+	--surface: #17171a;
+	--surface-raised: #1e1e22;
+	--fg: #ececee;
+	--fg-muted: #9d9da6;
+	--line: rgba(236, 236, 238, 0.13);
+	--scrim: rgba(0, 0, 0, 0.62);
+	--accent: #7ba2ff;
+	--accent-fg: #0f0f11;
+	--ok: #4ec98f;
+	--warn: #e0b544;
+	--danger: #f28b82;
 }
 
 @theme inline {
@@ -75,7 +98,38 @@ body {
 	background: var(--bg);
 	color: var(--fg);
 	font-family: var(--font-sans);
+}
+
+:root:not([data-theme]) {
 	color-scheme: light dark;
+}
+
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+}
+
+.theme-icon-dark {
+	display: none;
+}
+
+:root[data-theme="dark"] .theme-icon-light {
+	display: none;
+}
+
+:root[data-theme="dark"] .theme-icon-dark {
+	display: block;
+}
+
+:root[data-theme="light"] .theme-icon-light {
+	display: block;
+}
+
+:root[data-theme="light"] .theme-icon-dark {
+	display: none;
 }
 
 body {
