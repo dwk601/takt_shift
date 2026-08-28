@@ -32,10 +32,11 @@ export function SandboxPage() {
 	}
 
 	return (
-		<main
-			className="page-wrap py-6 sm:py-10"
-			inert={state.status === "in_review"}
-		>
+		<>
+			<main
+				className="page-wrap py-6 sm:py-10"
+				inert={state.status === "in_review"}
+			>
 			<header className="rise-in mb-8 flex flex-wrap items-end justify-between gap-5">
 				<div>
 					<p className="island-kicker">TAKT / SHIFT</p>
@@ -82,7 +83,8 @@ export function SandboxPage() {
 				<ComparisonView state={state} />
 			</div>
 
+			</main>
 			<ApprovalDialog onCommandResult={handleCommandResult} />
-		</main>
+		</>
 	);
 }
