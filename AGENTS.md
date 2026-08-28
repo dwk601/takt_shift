@@ -1,34 +1,37 @@
 # takt_shift
 
-A client-first TanStack Start + React app: a **WebMCP production-scheduling sandbox**. A browser agent (and a human, through the same UI) can inspect a synthetic factory, create an isolated schedule scenario, optimize it, compare it against the committed baseline, and request human approval.
+A TanStack Start + React **WebMCP production-scheduling sandbox**, using Better Auth (local email + password), deployed as a long-lived Node process with a SQLite (Drizzle) store.
 
-**It is not** an MES/ERP or a persistence layer. No auth, no database, no server functions, no multi-user features, and no code path that commits a schedule without a human click. If a task seems to need one of those, stop and ask.
+A signed-in human (and a browser agent, through the same UI) can inspect a synthetic factory, create an isolated schedule scenario, optimize it, compare it against the committed baseline, and request human approval. The committed baseline and current scenario persist **per authenticated user**.
+
+**It is not** an MES/ERP. No multi-plant, no shared plant-of-record, no roles beyond signed-in vs signed-out, and no code path that commits a schedule without a human click. If a task seems to need one of those, stop and ask.
 
 ## Repo state
 
-Scaffold only, no commits yet. The scaffold still ships **Clerk, Drizzle, better-sqlite3, and TanStack Devtools** wiring (`src/db/`, `src/integrations/clerk/`, `src/start.ts`, `drizzle.config.ts`, `.env.example`, devtools in `src/routes/__root.tsx`, matching deps + `db:*` scripts in `package.json`). All of it is out of scope — delete it when you touch that area; do not build around it or extend it.
-
-`npx tsc --noEmit` is currently red because of `drizzle.config.ts`. That is expected until the scaffold cleanup lands; don't "fix" the drizzle types.
+The scheduling sandbox (domain, reducer, WebMCP, UI, `verify/`) and its Better Auth + Drizzle/SQLite persistence are implemented. Server/SQLite is the source of truth; the client store is only a cache of the last server snapshot. Auth and persistence restore is done. Clerk is gone and must not be reintroduced.
 
 ## Invariants
 
 These hold everywhere; the skills explain how to satisfy them, not whether to.
 
-- **Single mutation path.** Manual UI controls and WebMCP handlers dispatch the *same* commands. No handler mutates scenario state directly.
+- **Single mutation path.** Manual UI controls and WebMCP handlers dispatch the *same* commands. No handler mutates scenario state directly. The reducer is the only writer of `SandboxState`; the database stores what the reducer returned.
 - **An agent can never commit.** An agent may only request review. Commit — and the schedule-revision increment — happens on a human click.
 - **Protected orders never move.** `DOT-104` and any order flagged protected must be byte-identical before and after any optimization.
 - **Overtime cap: 360 minutes.** Any schedule exceeding it is invalid, not merely warned about.
 - **Determinism.** Fixtures and the optimizer are reproducible: same input, same output, always. No `Date.now()`, `Math.random()`, `crypto`, `Map`/`Set` iteration order, or locale-dependent sorting in the domain layer.
-- **Reset restores the exact original fixture**, not a re-derived approximation.
-- **The domain layer is pure TypeScript** — no React, router, network, or Node imports, so it stays testable and runs identically on both sides of hydration.
+- **Reset restores the exact original fixture**, not a re-derived approximation, then persists that restoration.
+- **The domain layer is pure TypeScript** — no React, router, network, Node, better-auth, or Drizzle imports.
+- **Server is the source of truth.** One sandbox row per session user id. The client store is a cache of the last server snapshot.
+- **Auth is the security boundary.** Server functions call `getSessionUserId()`; `authClient.useSession()` is presentation only. Commands never carry a `userId`.
+- **Long-lived Node + a SQLite file on a host volume.** Host is Coolify on Ubuntu: one app container, persistent directory mount, instances = 1. Dockerize the app, not the database — no Coolify Database resource, no PocketBase, no second container. The `.db` file is not baked into the image. `better-sqlite3` is not for edge/serverless. Do not retarget Cloudflare, Vercel serverless, Turso, or D1 unless asked.
 
 ## Gates
 
 - **npm only.** `package-lock.json` is authoritative; never introduce another lockfile.
 - `src/routeTree.gen.ts` is generated (`npm run generate-routes`) — never edit it manually.
-- `npm run check` (Biome: tabs, double quotes) must pass. CTA-generated files are not yet formatted to that standard, so expect churn the first time you touch one.
-- `npx tsc --noEmit` must pass once the scaffold cleanup has removed `drizzle.config.ts`.
-- No test runner exists yet. Skills say `verify: TBD` where that's the case — do not invent a runner or a `test` script without being asked.
+- `npm run check` (Biome: tabs, double quotes) must pass.
+- `npx tsc --noEmit` must pass, including `drizzle.config.ts`.
+- `npx tsx verify/run-all.ts` is the suite, and `verify/scaffold.test.ts` is imported by it. Do not add a `test` script unless asked.
 
 ## Skills
 
@@ -39,9 +42,13 @@ Load from `.agents/skills/<name>/SKILL.md`:
 | `domain-model` | touching fixtures, orders, machines, calendars, scenario/revision types, or validation in the pure TS layer |
 | `scheduling-engine` | changing placement, the deterministic optimizer, or constraint checks (protected orders, overtime cap, paint-change minimization) |
 | `kpi-and-comparison` | computing KPIs or diffing a scenario against the committed baseline |
-| `scenario-state` | adding or changing a reducer command, or wiring a manual UI control |
+| `scenario-state` | adding or changing a command, or wiring a manual UI control / client cache |
+| `persistence` | touching Drizzle, SQLite, schema, seed, `DATABASE_URL`, server-backed dispatch, Docker/Coolify volumes, or the on-disk db |
+| `auth-better-auth` | touching Better Auth, sessions, `userId`, sign-in/out, or protecting routes / server functions |
 | `webmcp-tools` | adding, renaming, or removing a WebMCP tool, changing tool schemas, or touching registration lifecycle |
 | `approval-gate` | touching review-request, the approval dialog, commit, revision increment, or reset |
+
+Taste / image-gen skills may also live under `.agents/skills/`. They are third-party; do not treat them as product law and do not list them here.
 
 ## Maintaining this file
 
