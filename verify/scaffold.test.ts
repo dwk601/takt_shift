@@ -255,6 +255,40 @@ test("restore: sign-in is a catch-all route rendering our own form", () => {
 	assert.match(source, /type="password"/, "the form takes a password");
 });
 
+test("restore: the sign-in route can also sign up, with the name Better Auth requires", () => {
+	const source = read("src/routes/sign-in.$.tsx");
+	assert.match(
+		source,
+		/authClient\.signUp\.email\(/,
+		"the route must offer sign-up, not only sign-in",
+	);
+	assert.match(
+		source,
+		/authClient\.signUp\.email\(\s*\{[^}]*\bname\b[^}]*\}/,
+		"signUp.email must pass name; Better Auth 1.7.2 rejects a sign-up without it",
+	);
+	assert.match(
+		source,
+		/autoComplete="name"/,
+		"the sign-up half renders a name field so name is user-supplied, not fabricated",
+	);
+	assert.match(
+		source,
+		/setName\(/,
+		"the name field is controlled by the form, not hard-coded",
+	);
+});
+
+test("restore: the sandbox route gates on its loader, not on a client session", () => {
+	const source = read("src/routes/index.tsx");
+	assert.match(source, /loader:\s*\(\)\s*=>\s*loadSandbox\(\)/);
+	assert.equal(
+		/authClient|useSession\(/.test(source),
+		false,
+		"src/routes/index.tsx must not branch the sandbox on a client session; the loader is the boundary",
+	);
+});
+
 test("restore: no hosted-auth references survive anywhere in the repository", () => {
 	const needles = [
 		`@${"clerk"}`,
