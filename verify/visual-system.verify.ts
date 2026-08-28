@@ -243,6 +243,47 @@ test("page: sandbox-page.tsx uses no dark: variant", () => {
 	);
 });
 
+test("layout: .page-wrap centers width only and leaves gutters to utilities", () => {
+	const styles = read(stylesPath);
+	const start = styles.indexOf(".page-wrap");
+	assert.ok(start >= 0, "src/styles.css must define .page-wrap");
+	const rule = styles.slice(start, styles.indexOf("}", start) + 1);
+	assert.ok(
+		/width:\s*min\(1200px,\s*100%\)/.test(rule),
+		".page-wrap must cap the content width at 1200px",
+	);
+	assert.ok(
+		/margin-inline:\s*auto/.test(rule),
+		".page-wrap must center the content",
+	);
+	const padding = [
+		...rule.matchAll(/^\s*(padding(?:-inline|-left|-right)?):/gm),
+	].map((match) => match[1]);
+	assert.deepEqual(
+		padding,
+		[],
+		`.page-wrap must not pin ${padding.join(", ")}; it would fight px-4 md:px-6 lg:px-8`,
+	);
+});
+
+test("layout: <main> declares the responsive gutter utilities", () => {
+	const source = read(pagePath);
+	const { inner } = mainSpan(source);
+	const openTag = inner.slice(0, inner.indexOf(">") + 1);
+	assert.ok(
+		openTag.includes("page-wrap"),
+		"<main> must carry the .page-wrap container class",
+	);
+	for (const utility of ["px-4", "md:px-6", "lg:px-8"]) {
+		assert.ok(
+			new RegExp(`(?:^|[\\s"])${utility.replace(":", "\\:")}(?:[\\s"]|$)`).test(
+				openTag,
+			),
+			`<main> must include the ${utility} gutter, got: ${openTag.trim()}`,
+		);
+	}
+});
+
 test("page: no pill or oversized radii in sandbox-page.tsx", () => {
 	const source = read(pagePath);
 	const found = [
@@ -416,18 +457,19 @@ test("copy: at most one middot per line in sandbox-page.tsx", () => {
 	assert.deepEqual(offenders, [], `too many middots: ${offenders.join(", ")}`);
 });
 
-test("copy: the hero eyebrow is the only island-kicker on the page", () => {
+test("copy: the hero eyebrow survives without legacy island classes", () => {
 	const source = read(pagePath);
-	const found = [...source.matchAll(/island-kicker/g)];
-	assert.equal(
-		found.length,
-		1,
-		`exactly one island-kicker (the hero eyebrow) is allowed, found ${found.length}`,
-	);
 	assert.ok(
 		source.includes("TAKT / SHIFT"),
 		"the hero eyebrow copy must be unchanged",
 	);
+	for (const legacy of ["island-kicker", "island-shell"]) {
+		assert.equal(
+			source.includes(legacy),
+			false,
+			`sandbox-page.tsx must not reference the removed .${legacy} class`,
+		);
+	}
 });
 
 await run("visual-system");

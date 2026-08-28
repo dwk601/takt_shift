@@ -39,7 +39,7 @@ export function SandboxPage() {
 			>
 				<header className="flex flex-wrap items-end justify-between gap-8 border-b border-line pb-8">
 					<div>
-						<p className="island-kicker text-xs font-semibold uppercase tracking-[0.14em] text-accent">
+						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">
 							TAKT / SHIFT
 						</p>
 						<h1 className="mt-3 max-w-3xl text-[clamp(2.25rem,4vw,3.25rem)] font-semibold leading-[1.08] tracking-[-0.02em] text-fg">
