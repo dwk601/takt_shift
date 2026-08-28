@@ -1,0 +1,6 @@
+Geist font release v1.7.2
+Source archive: https://github.com/vercel/geist-font/releases/download/v1.7.2/geist-font-v1.7.2.zip
+
+SHA-256 (renamed files):
+a369fcf5628ea2aa4e1b9e2ec6a5b3624e365bda588e1f0f2f12b564f728fbb8  geist-variable.woff2
+fba8f577f38a2bbcbe818efa6348dd58f36303a10b8737c42fefad275be563ab  geist-mono-variable.woff2
