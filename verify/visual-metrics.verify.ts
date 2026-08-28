@@ -264,18 +264,42 @@ test("comparison-view: still diffs against the committed baseline", () => {
 		/import\s*\{\s*diffAgainstBaseline\s*\}\s*from\s*"\.\.\/domain\/diff"/,
 		"comparison-view must import diffAgainstBaseline from the domain layer",
 	);
+	// The view is now handed the pair to compare, so a revision page can reuse
+	// it; what may not change is that it diffs a scenario against a revision.
 	assert.match(
 		comparisonSource,
-		/diffAgainstBaseline\(\s*state\.scenario\s*,\s*state\.committed\s*,?\s*\)/,
-		"comparison-view must diff the scenario against state.committed",
+		/diffAgainstBaseline\(\s*scenario\s*,\s*baseline\s*,?\s*\)/,
+		"comparison-view must diff its scenario prop against its baseline prop",
+	);
+	assert.match(
+		comparisonSource,
+		/scenario:\s*Scenario;[\s\S]{0,80}baseline:\s*Revision;/,
+		"the props are a Scenario and the Revision it is measured against",
+	);
+	const page = readSource("src/components/sandbox-page.tsx");
+	assert.match(
+		page,
+		/<ComparisonView\s+scenario=\{scenario\}\s+baseline=\{state\.committed\}/,
+		"the sandbox page must still compare the active scenario to state.committed",
 	);
 });
 
-test("comparison-view: early-returns null when status is committed", () => {
-	assert.match(
-		comparisonSource,
-		/if\s*\(![^)]*state\.scenario[^)]*state\.status\s*===\s*"committed"\)\s*return null;/,
-		'the `!state.scenario || state.status === "committed"` early return must stay',
+test("comparison-view: nothing renders when no scenario is active", () => {
+	// The gate moved to the caller: the page renders the comparison only inside
+	// its `scenario ? ... : ...` branch, so a committed sandbox shows nothing.
+	const page = readSource("src/components/sandbox-page.tsx");
+	const branch = page.indexOf("{scenario ? (");
+	assert.notEqual(branch, -1, "the page branches on an active scenario");
+	const fallback = page.indexOf(") : (", branch);
+	assert.notEqual(fallback, -1, "the page has a no-scenario fallback");
+	assert.ok(
+		page.slice(branch, fallback).includes("<ComparisonView"),
+		"the comparison must render only when a scenario is active",
+	);
+	assert.equal(
+		page.slice(fallback).includes("<ComparisonView"),
+		false,
+		"a sandbox without a scenario must render no comparison",
 	);
 	assert.equal(
 		renderComparison(stateOf(LEAN_SCHEDULE, BUSY_SCHEDULE, "committed")),

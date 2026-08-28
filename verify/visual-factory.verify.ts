@@ -18,7 +18,10 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const componentsRoot = join(repoRoot, "src/components");
 
 const inspectorPath = "src/components/factory-inspector.tsx";
+// The move form still lives in scenario-board.tsx; the line tracks it used to
+// render moved into the shared, presentational schedule-board.tsx.
 const boardPath = "src/components/scenario-board.tsx";
+const tracksPath = "src/components/schedule-board.tsx";
 
 function read(relPath: string): string {
 	return readFileSync(join(repoRoot, relPath), "utf8");
@@ -26,6 +29,7 @@ function read(relPath: string): string {
 
 const inspector = read(inspectorPath);
 const board = read(boardPath);
+const tracks = read(tracksPath);
 
 /** Line numbers (1-based) where `pattern` occurs. */
 function lineHits(source: string, pattern: RegExp): number[] {
@@ -209,32 +213,37 @@ test("inspector: machine id, duration, due and revision are mono tabular", () =>
 
 test("board: the empty line state is exactly `No orders on this line`", () => {
 	assert.ok(
-		board.includes("No orders on this line"),
-		`${boardPath}: expected the exact empty-state string "No orders on this line"`,
+		tracks.includes("No orders on this line"),
+		`${tracksPath}: expected the exact empty-state string "No orders on this line"`,
 	);
 	assertAbsent(
-		boardPath,
-		board,
+		tracksPath,
+		tracks,
 		/No orders on this line[.!]/,
 		"the empty-state string takes no trailing punctuation",
 	);
 	assert.ok(
-		/sequence\.length\s*>\s*0\s*\?/.test(board),
-		`${boardPath}: the empty state is driven by the placement count`,
+		/sequence\.length\s*>\s*0\s*\?/.test(tracks),
+		`${tracksPath}: the empty state is driven by the placement count`,
 	);
 });
 
 test("board: time ranges use an ASCII hyphen and the file has zero long dashes", () => {
 	assert.ok(
-		/\{placement\.startMinute\}-\{placement\.endMinute\}/.test(board),
-		`${boardPath}: expected {start}-{end} with an ASCII hyphen`,
+		/\{placement\.startMinute\}-\{placement\.endMinute\}/.test(tracks),
+		`${tracksPath}: expected {start}-{end} with an ASCII hyphen`,
 	);
-	assertAbsent(
-		boardPath,
-		board,
-		EN_OR_EM_DASH,
-		"placement ranges and copy use ASCII hyphens only",
-	);
+	for (const [relPath, source] of [
+		[boardPath, board],
+		[tracksPath, tracks],
+	] as [string, string][]) {
+		assertAbsent(
+			relPath,
+			source,
+			EN_OR_EM_DASH,
+			"placement ranges and copy use ASCII hyphens only",
+		);
+	}
 });
 
 test("board: the move_order dispatch still carries beforeOrderId", () => {
@@ -279,36 +288,57 @@ test("board: the move submit stays gated on the protected order flag", () => {
 });
 
 test("board: the three machine tracks are a responsive 1 / 3 column grid", () => {
-	const tracks = classLists(board).find((list) =>
+	const trackGrid = classLists(tracks).find((list) =>
 		/\blg:grid-cols-3\b/.test(list),
 	);
-	assert.ok(tracks, `${boardPath}: expected a lg:grid-cols-3 track grid`);
+	assert.ok(trackGrid, `${tracksPath}: expected a lg:grid-cols-3 track grid`);
 	assert.ok(
-		/\bgrid-cols-1\b/.test(tracks),
-		`${boardPath}: the track grid must declare grid-cols-1 below lg: "${tracks}"`,
+		/\bgrid-cols-1\b/.test(trackGrid),
+		`${tracksPath}: the track grid must declare grid-cols-1 below lg: "${trackGrid}"`,
 	);
 	assert.ok(
-		/border border-line/.test(board) && /\brounded\b/.test(board),
-		`${boardPath}: tracks are bordered rounded (4px) columns`,
+		/border border-line/.test(tracks) && /\brounded\b/.test(tracks),
+		`${tracksPath}: tracks are bordered rounded (4px) columns`,
+	);
+	assert.ok(
+		/factoryFixture\.machines\.map/.test(tracks),
+		`${tracksPath}: one track per fixture machine`,
 	);
 });
 
 test("board: the sequence index is a mono numeral, never a filled circle", () => {
 	assertAbsent(
-		boardPath,
-		board,
+		tracksPath,
+		tracks,
 		/rounded-full/,
 		"filled index circles and pills are banned",
 	);
-	const index = windowAround(board, /\{index \+ 1\}/, 2);
+	const index = windowAround(tracks, /\{index \+ 1\}/, 2);
 	assert.ok(
 		/font-mono/.test(index) && /tabular-nums/.test(index),
-		`${boardPath}: the sequence numeral is mono tabular:\n${index}`,
+		`${tracksPath}: the sequence numeral is mono tabular:\n${index}`,
 	);
 	assert.equal(
 		/bg-accent|bg-fg\b/.test(index),
 		false,
-		`${boardPath}: the sequence numeral must not be a filled badge:\n${index}`,
+		`${tracksPath}: the sequence numeral must not be a filled badge:\n${index}`,
+	);
+});
+
+test("board: the scenario board renders the shared schedule board", () => {
+	assert.ok(
+		/import\s*\{\s*ScheduleBoard\s*\}\s*from\s*"\.\/schedule-board"/.test(
+			board,
+		),
+		`${boardPath}: the line tracks come from the shared schedule board`,
+	);
+	assert.ok(
+		/<ScheduleBoard\s+schedule=\{scenario\.schedule\}/.test(board),
+		`${boardPath}: the board must render the active scenario's schedule`,
+	);
+	assert.ok(
+		/export function ScheduleBoard/.test(tracks),
+		`${tracksPath}: exports the shared ScheduleBoard`,
 	);
 });
 
@@ -338,20 +368,25 @@ test("board: focusable controls use outline-hidden, never outline-none", () => {
 });
 
 test("board: slop vocabulary is gone", () => {
-	for (const [pattern, why] of [
-		[/island-kicker/, "island-kicker is banned outside the sandbox hero"],
-		[/island-shell/, "island-shell is banned"],
-		[
-			/\bdark:/,
-			"dark mode ships via prefers-color-scheme, not dark: utilities",
-		],
-		[/rounded-3xl|rounded-2xl|rounded-xl/, "oversized radii are banned"],
-		[
-			/backdrop-blur|bg-gradient|drop-shadow|#fff\b|#000\b/,
-			"no glass, gradient, glow or absolute black/white",
-		],
-	] as [RegExp, string][]) {
-		assertAbsent(boardPath, board, pattern, why);
+	for (const [relPath, source] of [
+		[boardPath, board],
+		[tracksPath, tracks],
+	] as [string, string][]) {
+		for (const [pattern, why] of [
+			[/island-kicker/, "island-kicker is banned outside the sandbox hero"],
+			[/island-shell/, "island-shell is banned"],
+			[
+				/\bdark:/,
+				"dark mode ships via prefers-color-scheme, not dark: utilities",
+			],
+			[/rounded-3xl|rounded-2xl|rounded-xl/, "oversized radii are banned"],
+			[
+				/backdrop-blur|bg-gradient|drop-shadow|#fff\b|#000\b/,
+				"no glass, gradient, glow or absolute black/white",
+			],
+		] as [RegExp, string][]) {
+			assertAbsent(relPath, source, pattern, why);
+		}
 	}
 });
 
@@ -362,6 +397,7 @@ test("board: slop vocabulary is gone", () => {
 const bothFiles: [string, string][] = [
 	[inspectorPath, inspector],
 	[boardPath, board],
+	[tracksPath, tracks],
 ];
 
 test("both: every multi-column grid declares grid-cols-1 for small screens", () => {

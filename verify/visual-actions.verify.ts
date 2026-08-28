@@ -19,6 +19,9 @@ function read(name: string): string {
 }
 
 const controls = read("controls.tsx");
+// Scenario CRUD (create / rename / open / delete) moved out of controls.tsx
+// and onto the /scenarios page.
+const scenarioList = read("scenario-list.tsx");
 const violationList = read("violation-list.tsx");
 const approvalDialog = read("approval-dialog.tsx");
 const sandboxPage = read("sandbox-page.tsx");
@@ -117,12 +120,12 @@ function buttonByLabel(buttons: ButtonNode[], label: string): ButtonNode {
 }
 
 const controlButtons = parseButtons(controls);
+const scenarioListButtons = parseButtons(scenarioList);
 const controlLabels = [
-	"Create scenario",
-	"Reset sandbox",
 	"Optimize scenario",
 	"Request human review",
 	"Reject review",
+	"Reset sandbox",
 ];
 
 // --- controls.tsx ---------------------------------------------------------
@@ -131,28 +134,50 @@ test("controls: button labels and order are unchanged", () => {
 	assert.deepEqual(
 		controlButtons.map((button) => button.label),
 		controlLabels,
+		"controls keeps the workspace actions; scenario CRUD lives on /scenarios",
 	);
 });
 
-test("controls: the create/reset row precedes the optimize/request/reject row", () => {
-	const reset = buttonByLabel(controlButtons, "Reset sandbox");
-	const optimize = buttonByLabel(controlButtons, "Optimize scenario");
-	const between = controls.slice(reset.end, optimize.start);
+test("controls: create moved to the scenarios page and did not stay behind", () => {
+	assert.equal(
+		controls.includes("create_scenario"),
+		false,
+		"controls.tsx must not still dispatch create_scenario",
+	);
+	assert.equal(
+		controlButtons.some((button) => button.label === "Create scenario"),
+		false,
+		"the create control is not duplicated in controls.tsx",
+	);
+	const create = buttonByLabel(scenarioListButtons, "Create scenario");
+	assert.equal(
+		attribute(create.block, "type") || /type="submit"/.test(create.block),
+		true,
+		"create is the submit of the scenario form",
+	);
 	assert.ok(
-		/<\/div>/.test(between) && /<div\b/.test(between),
-		"the two action rows stay in separate containers",
+		/type:\s*"create_scenario"/.test(scenarioList),
+		"scenario-list.tsx dispatches create_scenario",
+	);
+});
+
+test("controls: the workspace actions stay in one row, reset last", () => {
+	const optimize = buttonByLabel(controlButtons, "Optimize scenario");
+	const reset = buttonByLabel(controlButtons, "Reset sandbox");
+	assert.ok(
+		optimize.start < reset.start,
+		"the destructive reset stays after the everyday actions",
+	);
+	const between = controls.slice(optimize.end, reset.start);
+	assert.equal(
+		/<div\b/.test(between),
+		false,
+		"the workspace actions share a single row container",
 	);
 });
 
 test("controls: every disabled condition is unchanged", () => {
 	const expectations: [string, RegExp[]][] = [
-		[
-			"Create scenario",
-			[
-				/status\s*!==\s*"committed"/,
-				/scenarioId[\s\S]*(?:trim\(\)\s*===\s*""|length\s*===\s*0|!\s*scenarioId)/,
-			],
-		],
 		["Reset sandbox", [/status\s*===\s*"in_review"/]],
 		["Optimize scenario", [/status\s*!==\s*"draft"/]],
 		["Request human review", [/status\s*!==\s*"draft"/]],
@@ -173,9 +198,87 @@ test("controls: every disabled condition is unchanged", () => {
 	}
 });
 
+test("scenario-list: create is gated on review, the limit and non-empty input", () => {
+	assert.ok(
+		/const inReview = state\.status === "in_review";/.test(scenarioList),
+		"inReview is derived from the sandbox status",
+	);
+	assert.ok(
+		/const atLimit = state\.scenarios\.length >= MAX_SCENARIOS;/.test(
+			scenarioList,
+		),
+		"the limit gate is derived from MAX_SCENARIOS, never a literal",
+	);
+	const disabled = attribute(
+		buttonByLabel(scenarioListButtons, "Create scenario").block,
+		"disabled",
+	);
+	for (const pattern of [
+		/\binReview\b/,
+		/\batLimit\b/,
+		/scenarioId\.trim\(\)\s*===\s*""/,
+		/label\.trim\(\)\s*===\s*""/,
+	]) {
+		assert.ok(
+			pattern.test(disabled),
+			`the create gate must match ${pattern}, got: ${disabled}`,
+		);
+	}
+});
+
+test("scenario-list: rename, open and delete are all refused while in_review", () => {
+	for (const label of [
+		"Rename",
+		"Open",
+		"Delete",
+		"Confirm delete",
+		"Save name",
+	]) {
+		const disabled = attribute(
+			buttonByLabel(scenarioListButtons, label).block,
+			"disabled",
+		);
+		assert.ok(
+			/\binReview\b/.test(disabled),
+			`"${label}" must be disabled while a review is open, got: ${disabled}`,
+		);
+	}
+	assert.ok(
+		/Confirm delete/.test(scenarioList) &&
+			/confirmDeleteId === scenario\.id/.test(scenarioList),
+		"delete stays a two-step confirm, never a single click",
+	);
+});
+
+test("scenario-list: every mutation goes through dispatchCommand", () => {
+	const dispatched = [
+		...new Set(
+			[...scenarioList.matchAll(/type:\s*"([a-z_]+)"/g)].map(
+				(match) => match[1],
+			),
+		),
+	].sort();
+	assert.deepEqual(dispatched, [
+		"create_scenario",
+		"delete_scenario",
+		"rename_scenario",
+		"select_scenario",
+	]);
+	assert.equal(
+		/approve_and_commit|reset_sandbox/.test(scenarioList),
+		false,
+		"the scenario list may not commit or reset",
+	);
+	const directDispatches = [...scenarioList.matchAll(/dispatchCommand\(/g)];
+	assert.equal(
+		directDispatches.length,
+		4,
+		"each scenario command is dispatched exactly once",
+	);
+});
+
 test("controls: each button dispatches its original command type", () => {
 	const expectations: [string, string][] = [
-		["Create scenario", "create_scenario"],
 		["Reset sandbox", "reset_sandbox"],
 		["Optimize scenario", "optimize_scenario"],
 		["Request human review", "request_review"],
@@ -195,33 +298,59 @@ test("controls: each button dispatches its original command type", () => {
 		.map((match) => match[1])
 		.sort();
 	assert.deepEqual(dispatched, [
-		"create_scenario",
 		"optimize_scenario",
 		"reject_review",
 		"request_review",
 		"reset_sandbox",
 	]);
-});
-
-test("controls: the inputs stay disabled outside committed status", () => {
-	const inputs = [...controls.matchAll(/<input\b/g)];
-	assert.ok(inputs.length >= 2, "the scenario id and label inputs exist");
-	for (const match of inputs) {
-		const start = match.index ?? 0;
-		const block = controls.slice(start, findTagEnd(controls, start) + 1);
+	for (const label of ["Optimize scenario", "Request human review"]) {
+		const onClick = attribute(
+			buttonByLabel(controlButtons, label).block,
+			"onClick",
+		);
 		assert.ok(
-			/status\s*!==\s*"committed"/.test(attribute(block, "disabled")),
-			"inputs are disabled when status is not committed",
+			/scenarioId:\s*activeScenarioId/.test(onClick),
+			`"${label}" must target the active scenario, got: ${onClick}`,
 		);
 	}
 });
 
-test("controls: focusable controls use outline-hidden, never outline-none", () => {
+test("scenario-list: the create inputs stay disabled in review and at the limit", () => {
+	const inputs = [...scenarioList.matchAll(/<input\b/g)];
+	assert.ok(inputs.length >= 2, "the scenario id and label inputs exist");
+	let createInputs = 0;
+	for (const match of inputs) {
+		const start = match.index ?? 0;
+		const block = scenarioList.slice(
+			start,
+			findTagEnd(scenarioList, start) + 1,
+		);
+		const disabled = attribute(block, "disabled");
+		assert.ok(disabled !== "", "every scenario input keeps a disabled gate");
+		assert.ok(
+			/\binReview\b/.test(disabled),
+			`scenario inputs are disabled while in review, got: ${disabled}`,
+		);
+		if (/\batLimit\b/.test(disabled)) createInputs += 1;
+	}
 	assert.equal(
-		/\boutline-none\b/.test(controls),
-		false,
-		"controls.tsx must not use outline-none",
+		createInputs,
+		2,
+		"both create inputs are also disabled once the scenario limit is reached",
 	);
+});
+
+test("controls: focusable controls use outline-hidden, never outline-none", () => {
+	for (const [name, source] of [
+		["controls.tsx", controls],
+		["scenario-list.tsx", scenarioList],
+	] as [string, string][]) {
+		assert.equal(
+			/\boutline-none\b/.test(source),
+			false,
+			`${name} must not use outline-none`,
+		);
+	}
 	const focusable = [
 		...controlButtons.map((button) => button.block),
 		...[...controls.matchAll(/<input\b/g)].map((match) => {
@@ -248,21 +377,26 @@ test("controls: focusable controls use outline-hidden, never outline-none", () =
 });
 
 test("controls: slop classes are gone", () => {
-	for (const pattern of [
-		/island-kicker/,
-		/\bdark:/,
-		/rounded-full/,
-		/rounded-3xl/,
-		/rounded-2xl/,
-		/rounded-xl/,
-		/island-shell/,
-		/display-title/,
-	]) {
-		assert.equal(
-			pattern.test(controls),
-			false,
-			`controls.tsx must not use ${pattern}`,
-		);
+	for (const [name, source] of [
+		["controls.tsx", controls],
+		["scenario-list.tsx", scenarioList],
+	] as [string, string][]) {
+		for (const pattern of [
+			/island-kicker/,
+			/\bdark:/,
+			/rounded-full/,
+			/rounded-3xl/,
+			/rounded-2xl/,
+			/rounded-xl/,
+			/island-shell/,
+			/display-title/,
+		]) {
+			assert.equal(
+				pattern.test(source),
+				false,
+				`${name} must not use ${pattern}`,
+			);
+		}
 	}
 });
 
@@ -281,6 +415,12 @@ test("controls: the primary accent fill is selected from state.status", () => {
 		/state\.status/.test(controls),
 		"the hierarchy is derived from state.status",
 	);
+	for (const status of ["committed", "draft"]) {
+		assert.ok(
+			controls.includes(`state.status === "${status}"`),
+			`controls.tsx selects a class from the ${status} status`,
+		);
+	}
 
 	// The accent fill must be reachable only through a status branch, whether it
 	// lives in a named class constant or is chosen inline.
@@ -298,12 +438,19 @@ test("controls: the primary accent fill is selected from state.status", () => {
 			selectors.length > 0,
 			`the accent class \`${name}\` must be selected by state.status`,
 		);
-		for (const status of ["committed", "draft"]) {
-			assert.ok(
-				selectors.some((match) => match[0].includes(`"${status}"`)),
-				`the accent class must be branched for the ${status} status`,
-			);
-		}
+		// Optimize is the one primary action left on this page, and it is
+		// primary only while there is a draft to optimize.
+		assert.ok(
+			selectors.some((match) => match[0].includes('"draft"')),
+			"the accent class must be branched for the draft status",
+		);
+		assert.deepEqual(
+			selectors
+				.filter((match) => match[0].includes(name))
+				.map((match) => match[0].match(/const\s+(\w+)/)?.[1]),
+			["optimizeScenarioClass"],
+			"only the optimize action may take the accent fill",
+		);
 	} else {
 		assert.ok(
 			/state\.status[\s\S]{0,240}bg-accent/.test(controls),
@@ -317,6 +464,33 @@ test("controls: the primary accent fill is selected from state.status", () => {
 		const button = buttonByLabel(controlButtons, label);
 		assert.ok(/className=/.test(button.block), `"${label}" keeps a className`);
 	}
+});
+
+test("scenario-list: create is the one accent-filled action on the page", () => {
+	const accentButtons = scenarioListButtons.filter((button) =>
+		/\bbg-accent\b|primaryButtonClass/.test(button.block),
+	);
+	assert.deepEqual(
+		accentButtons.map((button) => button.label),
+		["Create scenario"],
+		"only create carries the accent fill on the scenarios page",
+	);
+	assert.ok(
+		/const primaryButtonClass\s*=\s*[^;]*\bbg-accent\b[^;]*\btext-accent-fg\b/.test(
+			scenarioList,
+		),
+		"the accent fill keeps the accent foreground",
+	);
+	const destructive = buttonByLabel(scenarioListButtons, "Confirm delete");
+	assert.equal(
+		/\bbg-accent\b|primaryButtonClass/.test(destructive.block),
+		false,
+		"the destructive confirm must never look like the primary action",
+	);
+	assert.ok(
+		/\bdanger\b/.test(destructive.block),
+		"the destructive confirm uses the danger token",
+	);
 });
 
 // --- violation-list.tsx ---------------------------------------------------

@@ -57,7 +57,15 @@ const ownedFiles = [
 	...sourceFiles("state"),
 	...sourceFiles("components"),
 	...sourceFiles("webmcp"),
-	join(srcRoot, "routes/index.tsx"),
+	...sourceFiles("routes"),
+];
+
+/** Routes that mount the store and may dispatch commands. */
+const writableRoutes = ["routes/index.tsx", "routes/scenarios.index.tsx"];
+/** Read-only history routes: loader data only, never the store. */
+const readOnlyRoutes = [
+	"routes/revisions.index.tsx",
+	"routes/revisions.$revisionNumber.tsx",
 ];
 
 test("contract: approve_and_commit appears at exactly three src sites", () => {
@@ -252,7 +260,7 @@ test("contract: src/webmcp exposes no reset tool", () => {
 	}
 });
 
-test("contract: the registered tool names are exactly the seven agreed tools", () => {
+test("contract: the registered tool names are exactly the ten agreed tools", () => {
 	const source = read(join(srcRoot, "webmcp/tools.tsx"));
 	const names = [...source.matchAll(/\bname:\s*"([^"]+)"/g)]
 		.map((match) => match[1])
@@ -262,10 +270,73 @@ test("contract: the registered tool names are exactly the seven agreed tools", (
 		"create_scenario",
 		"get_scenario",
 		"list_factory",
+		"list_revisions",
+		"list_scenarios",
 		"move_order",
 		"optimize_scenario",
 		"request_review",
+		"select_scenario",
 	]);
+});
+
+test("contract: no webmcp tool renames, deletes or commits", () => {
+	for (const file of sourceFiles("webmcp")) {
+		const names = [...read(file).matchAll(/\bname:\s*"([^"]+)"/g)].map(
+			(match) => match[1],
+		);
+		for (const name of names) {
+			assert.equal(
+				/^(rename|delete|commit)/.test(name),
+				false,
+				`${rel(file)} exposes forbidden tool "${name}"`,
+			);
+		}
+	}
+});
+
+test("contract: every scenario-scoped tool schema requires scenarioId", () => {
+	const source = read(join(srcRoot, "webmcp/tools.tsx"));
+	for (const toolName of ["move_order", "optimize_scenario", "request_review"]) {
+		const start = source.indexOf(`name: "${toolName}"`);
+		assert.ok(start >= 0, `${toolName} is registered`);
+		const schemaName = source
+			.slice(start)
+			.match(/inputSchema:\s*(\w+)/)?.[1];
+		assert.ok(schemaName, `${toolName} declares a named input schema`);
+		assert.notEqual(
+			schemaName,
+			"emptyInputSchema",
+			`${toolName} must take a scenarioId, not an empty schema`,
+		);
+		const declaration = source.match(
+			new RegExp(`const ${schemaName} = \\{[\\s\\S]*?\\} as const;`),
+		);
+		assert.ok(declaration, `${schemaName} is declared in tools.tsx`);
+		const required = declaration[0].match(/required:\s*\[([^\]]*)\]/);
+		assert.ok(required, `${schemaName} declares required fields`);
+		assert.ok(
+			/"scenarioId"/.test(required[1]),
+			`${toolName} must require scenarioId, got required: [${required[1]}]`,
+		);
+	}
+	const approvalDialog = read(join(srcRoot, "components/approval-dialog.tsx"));
+	const approve = approvalDialog.slice(
+		approvalDialog.indexOf("approve_and_commit"),
+	);
+	assert.ok(
+		/^approve_and_commit"?\s*,?\s*\}/.test(approve.trimStart()),
+		`approve_and_commit must stay a zero-field command: ${approve.slice(0, 120)}`,
+	);
+	const commands = read(join(srcRoot, "state/commands.ts"));
+	const approveType = commands.match(
+		/ApproveAndCommitCommand = \{[\s\S]*?\};/,
+	);
+	assert.ok(approveType, "ApproveAndCommitCommand is declared");
+	assert.deepEqual(
+		[...approveType[0].matchAll(/^\s*(\w+)[?]?:/gm)].map((match) => match[1]),
+		["type"],
+		`approve_and_commit must carry no fields beyond type: ${approveType[0]}`,
+	);
 });
 
 test("contract: list_factory returns the static catalog, never a committed revision", () => {
@@ -355,13 +426,57 @@ test("contract: @mcp-b/global is imported dynamically, never statically", () => 
 	);
 });
 
-test("contract: the route mounts webmcp inside ClientOnly and a ScenarioProvider", () => {
-	const source = read(join(srcRoot, "routes/index.tsx"));
-	assert.ok(source.includes("ScenarioProvider"));
-	assert.ok(source.includes("ClientOnly"));
-	const clientOnlyIndex = source.indexOf("<ClientOnly");
-	const bootstrapIndex = source.indexOf("<WebMcpBootstrap");
-	assert.ok(clientOnlyIndex >= 0 && bootstrapIndex > clientOnlyIndex);
+test("contract: every writable route mounts webmcp inside ClientOnly and a ScenarioProvider", () => {
+	for (const route of writableRoutes) {
+		const source = read(join(srcRoot, route));
+		assert.ok(
+			source.includes("ScenarioProvider"),
+			`src/${route} must mount a ScenarioProvider`,
+		);
+		assert.ok(
+			source.includes("ClientOnly"),
+			`src/${route} must mount webmcp inside ClientOnly`,
+		);
+		const clientOnlyIndex = source.indexOf("<ClientOnly");
+		const bootstrapIndex = source.indexOf("<WebMcpBootstrap");
+		assert.ok(
+			clientOnlyIndex >= 0 && bootstrapIndex > clientOnlyIndex,
+			`src/${route} must order <WebMcpBootstrap> after <ClientOnly>`,
+		);
+	}
+});
+
+test("contract: the revision history routes are read-only", () => {
+	for (const route of readOnlyRoutes) {
+		const source = read(join(srcRoot, route));
+		for (const forbidden of [
+			"ScenarioProvider",
+			"useScenarioStore",
+			"dispatchCommand",
+			"approve_and_commit",
+		]) {
+			assert.equal(
+				source.includes(forbidden),
+				false,
+				`src/${route} is read-only and must not reference ${forbidden}`,
+			);
+		}
+	}
+});
+
+test("contract: the schedule board is a presentational component", () => {
+	const source = read(join(srcRoot, "components/schedule-board.tsx"));
+	for (const forbidden of [
+		"useScenarioStore",
+		"useScenarioSnapshot",
+		"dispatchCommand",
+	]) {
+		assert.equal(
+			source.includes(forbidden),
+			false,
+			`schedule-board.tsx renders a schedule prop and must not reference ${forbidden}`,
+		);
+	}
 });
 
 test("contract: src/domain has no react, router, node or network imports", () => {
@@ -402,7 +517,7 @@ test("contract: the reducer imports only from the domain layer and ./commands", 
 	}
 });
 
-test("contract: the reducer switch is exhaustive over all seven commands", () => {
+test("contract: the reducer switch is exhaustive over all ten commands", () => {
 	const commands = read(join(srcRoot, "state/commands.ts"));
 	const types = [...commands.matchAll(/type:\s*"([a-z_]+)"/g)]
 		.map((match) => match[1])
@@ -410,11 +525,14 @@ test("contract: the reducer switch is exhaustive over all seven commands", () =>
 	assert.deepEqual(types, [
 		"approve_and_commit",
 		"create_scenario",
+		"delete_scenario",
 		"move_order",
 		"optimize_scenario",
 		"reject_review",
+		"rename_scenario",
 		"request_review",
 		"reset_sandbox",
+		"select_scenario",
 	]);
 
 	const reducer = read(join(srcRoot, "state/reducer.ts"));

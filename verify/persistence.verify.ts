@@ -6,7 +6,14 @@
  * `getSessionUserId()`.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+	copyFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -338,6 +345,109 @@ test("persistence: the revision increments exactly once per commit and survives 
 	assert.equal(reloadRows(userId).length, 1);
 });
 
+test("persistence: several scenarios and the active selection round-trip", () => {
+	const userId = "round-trip-user";
+	commitOnce(userId);
+	for (const [scenarioId, label] of [
+		["scenario-a", "Alpha"],
+		["scenario-b", "Beta"],
+		["scenario-c", "Gamma"],
+	] as const) {
+		const created = dispatchForUser(userId, {
+			type: "create_scenario",
+			scenarioId,
+			label,
+		});
+		assert.deepEqual(created.rejections, []);
+	}
+	const selected = dispatchForUser(userId, {
+		type: "select_scenario",
+		scenarioId: "scenario-b",
+	});
+	assert.deepEqual(selected.rejections, []);
+	const moved = dispatchForUser(userId, {
+		type: "move_order",
+		scenarioId: "scenario-b",
+		orderId: "DOT-101",
+		machineId: "LINE-C",
+		beforeOrderId: null,
+	});
+	assert.deepEqual(moved.rejections, []);
+
+	const reloaded = loadOrSeed(userId);
+	assert.deepEqual(reloaded, moved.state, "the reload matches what was written");
+	assert.deepEqual(reloaded, reloadState(userId));
+	assert.deepEqual(
+		reloaded.scenarios.map((scenario) => scenario.id),
+		["scenario-a", "scenario-b", "scenario-c"],
+		"every scenario survives the round trip in order",
+	);
+	assert.deepEqual(
+		reloaded.scenarios.map((scenario) => scenario.label),
+		["Alpha", "Beta", "Gamma"],
+	);
+	assert.equal(reloaded.activeScenarioId, "scenario-b");
+	assert.equal(reloaded.revision, 2);
+	assert.deepEqual(
+		reloaded.revisions.map((revision) => revision.number),
+		[1, 2],
+	);
+
+	const newest = reloaded.revisions.at(-1);
+	assert.ok(newest);
+	assert.deepEqual(
+		reloaded.committed,
+		newest,
+		"committed still deep-equals the newest retained revision",
+	);
+	assert.notEqual(
+		reloaded.committed,
+		newest,
+		"JSON storage cannot preserve identity, only value",
+	);
+	assert.equal(reloadRows(userId).length, 1);
+});
+
+test("persistence: a malformed stored row is refused, not silently repaired", () => {
+	const userId = "malformed-user";
+	const connection = new Database(databaseFile);
+	try {
+		connection
+			.prepare(
+				"insert into sandboxes (user_id, status, revision, committed_json, revisions_json, scenarios_json, active_scenario_id) values (?, ?, ?, ?, ?, ?, ?)",
+			)
+			.run(
+				userId,
+				"committed",
+				7,
+				JSON.stringify(createInitialState().committed),
+				"[]",
+				"[]",
+				null,
+			);
+	} finally {
+		connection.close();
+	}
+	const before = reloadRows(userId)[0];
+
+	assert.throws(
+		() => loadOrSeed(userId),
+		/Malformed sandbox state/,
+		"loading a malformed row must throw",
+	);
+	assert.throws(
+		() => dispatchForUser(userId, { type: "reset_sandbox" }),
+		/Malformed sandbox state/,
+		"dispatching against a malformed row must throw before writing",
+	);
+	assert.deepEqual(
+		reloadRows(userId)[0],
+		before,
+		"a refused load must not rewrite or re-seed the row",
+	);
+	assert.equal(reloadRows(userId).length, 1, "no extra row is inserted");
+});
+
 test("persistence: reset restores the exact initial fixture and persists it", () => {
 	const userId = "reset-user";
 	commitOnce(userId);
@@ -362,6 +472,177 @@ test("persistence: reset restores the exact initial fixture and persists it", ()
 		"reloading after reset returns the original fixture",
 	);
 	assert.equal(reloadRows(userId).length, 1);
+});
+
+/* ------------------------------------------------------------------ *
+ * Migration 0002, on its own database.
+ *
+ * The main database above was created by running the whole folder, so
+ * hand-inserting an old-shape row there proves nothing. This builds a
+ * database that stops at 0001, seeds it with legacy rows, and then runs
+ * the real folder so 0002 executes against them.
+ * ------------------------------------------------------------------ */
+
+interface LegacyBackfilledRow {
+	user_id: string;
+	status: string;
+	revision: number;
+	committed_json: string;
+	revisions_json: string;
+	scenarios_json: string;
+	active_scenario_id: string | null;
+}
+
+function journalEntries(folder: string): { tag: string }[] {
+	const journal = JSON.parse(
+		readFileSync(join(folder, "meta/_journal.json"), "utf8"),
+	) as { entries: { tag: string }[] };
+	return journal.entries;
+}
+
+/** A copy of the migrations folder truncated to the first `count` entries. */
+function truncatedMigrations(root: string, count: number): string {
+	const folder = join(root, `migrations-through-${count}`);
+	mkdirSync(join(folder, "meta"), { recursive: true });
+	const journal = JSON.parse(
+		readFileSync(join(migrationsFolder, "meta/_journal.json"), "utf8"),
+	) as { entries: { tag: string }[] };
+	const entries = journal.entries.slice(0, count);
+	writeFileSync(
+		join(folder, "meta/_journal.json"),
+		JSON.stringify({ ...journal, entries }),
+	);
+	for (const entry of entries) {
+		copyFileSync(
+			join(migrationsFolder, `${entry.tag}.sql`),
+			join(folder, `${entry.tag}.sql`),
+		);
+	}
+	return folder;
+}
+
+function columnNames(connection: InstanceType<typeof Database>): string[] {
+	return (
+		connection.prepare("pragma table_info(sandboxes)").all() as {
+			name: string;
+		}[]
+	)
+		.map((column) => column.name)
+		.sort();
+}
+
+test("migration 0002: legacy rows are backfilled onto the new columns", () => {
+	const legacyRoot = mkdtempSync(join(tmpdir(), "takt-legacy-"));
+	const legacyFile = join(legacyRoot, "legacy.db");
+	try {
+		const tags = journalEntries(migrationsFolder).map((entry) => entry.tag);
+		assert.equal(
+			tags.length,
+			3,
+			`expected 0000, 0001 and 0002, got ${tags.join(", ")}`,
+		);
+		assert.ok(
+			tags[2].startsWith("0002"),
+			`the third migration must be 0002, got ${tags[2]}`,
+		);
+
+		// 1. A database that stops at 0001: the pre-multi-scenario shape.
+		const partial = truncatedMigrations(legacyRoot, 2);
+		const legacy = new Database(legacyFile);
+		migrate(drizzle(legacy), { migrationsFolder: partial });
+		assert.deepEqual(
+			columnNames(legacy),
+			["committed_json", "revision", "scenario_json", "status", "user_id"],
+			"the truncated folder must leave the old single-scenario shape",
+		);
+
+		// 2. Two legacy rows: one with no scenario, one mid-draft.
+		const committed = createInitialState().committed;
+		const legacyScenario = {
+			id: "legacy-scenario",
+			label: "Legacy draft",
+			status: "draft",
+			branchedFromRevision: 1,
+			schedule: committed.schedule,
+		};
+		const insert = legacy.prepare(
+			"insert into sandboxes (user_id, status, revision, committed_json, scenario_json) values (?, ?, ?, ?, ?)",
+		);
+		insert.run(
+			"legacy-committed",
+			"committed",
+			1,
+			JSON.stringify(committed),
+			null,
+		);
+		insert.run(
+			"legacy-draft",
+			"draft",
+			1,
+			JSON.stringify(committed),
+			JSON.stringify(legacyScenario),
+		);
+		legacy.close();
+
+		// 3. The real folder now applies 0002 on top of those rows.
+		const upgraded = new Database(legacyFile);
+		migrate(drizzle(upgraded), { migrationsFolder });
+		assert.deepEqual(
+			columnNames(upgraded),
+			[
+				"active_scenario_id",
+				"committed_json",
+				"revision",
+				"revisions_json",
+				"scenarios_json",
+				"status",
+				"user_id",
+			],
+			"0002 must add the new columns and drop scenario_json",
+		);
+
+		const rows = upgraded
+			.prepare("select * from sandboxes order by user_id")
+			.all() as LegacyBackfilledRow[];
+		upgraded.close();
+		assert.equal(rows.length, 2, "both legacy rows survive the migration");
+		const [committedRow, draftRow] = rows;
+
+		for (const row of rows) {
+			assert.equal(
+				Object.hasOwn(row, "scenario_json"),
+				false,
+				"the legacy scenario_json column is gone",
+			);
+			assert.deepEqual(
+				JSON.parse(row.revisions_json),
+				[JSON.parse(row.committed_json)],
+				"the retained history is seeded with the committed revision",
+			);
+			assert.deepEqual(JSON.parse(row.committed_json), committed);
+			assert.equal(row.revision, 1);
+		}
+
+		assert.equal(committedRow.user_id, "legacy-committed");
+		assert.equal(committedRow.status, "committed");
+		assert.deepEqual(
+			JSON.parse(committedRow.scenarios_json),
+			[],
+			"a legacy row without a scenario backfills to an empty list",
+		);
+		assert.equal(committedRow.active_scenario_id, null);
+
+		assert.equal(draftRow.user_id, "legacy-draft");
+		assert.equal(draftRow.status, "draft");
+		assert.deepEqual(
+			JSON.parse(draftRow.scenarios_json),
+			[legacyScenario],
+			"the single legacy scenario becomes the only entry in the list",
+		);
+		assert.equal(draftRow.active_scenario_id, "legacy-scenario");
+	} finally {
+		rmSync(legacyRoot, { recursive: true, force: true });
+	}
 });
 
 await run("persistence");

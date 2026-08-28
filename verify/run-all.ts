@@ -12,6 +12,7 @@ await import("./engine.verify");
 await import("./diff.verify");
 await import("./reducer.verify");
 await import("./contract.verify");
+await import("./pages.verify");
 await import("./scaffold.test");
 await import("./persistence.verify");
 await import("./format.verify");

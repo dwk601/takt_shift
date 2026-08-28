@@ -133,6 +133,35 @@ test("createInitialState: status committed, revision 1, no scenario", () => {
 	assert.deepEqual(state.scenarios, []);
 	assert.equal(state.activeScenarioId, null);
 	assert.deepEqual(state.committed.schedule.placements, EXPECTED_BASELINE);
+	assert.deepEqual(Object.keys(state).sort(), [
+		"activeScenarioId",
+		"committed",
+		"revision",
+		"revisions",
+		"scenarios",
+		"status",
+	]);
+});
+
+test("createInitialState: the history is exactly the baseline revision", () => {
+	const state = createInitialState();
+	assert.equal(state.revisions.length, 1);
+	const first = state.revisions[0];
+	assert.ok(first);
+	assert.equal(first.number, 1);
+	assert.deepEqual(
+		first,
+		state.committed,
+		"the only retained revision is the committed one",
+	);
+	assert.deepEqual(first.schedule.placements, EXPECTED_BASELINE);
+	assert.notEqual(
+		first.schedule,
+		FACTORY_FIXTURE.baseline.schedule,
+		"the retained revision must not alias the frozen fixture",
+	);
+	assert.equal(Object.isFrozen(first.schedule), false);
+	assert.equal(Object.isFrozen(first.schedule.placements[0]), false);
 });
 
 test("createInitialState: two calls are deep-equal", () => {
@@ -144,6 +173,9 @@ test("createInitialState: two calls share no object identity", () => {
 	const second = createInitialState();
 	assert.notEqual(first, second);
 	assert.notEqual(first.committed, second.committed);
+	assert.notEqual(first.revisions, second.revisions);
+	assert.notEqual(first.revisions[0], second.revisions[0]);
+	assert.notEqual(first.revisions[0], first.committed);
 	assert.notEqual(first.committed.schedule, second.committed.schedule);
 	assert.notEqual(
 		first.committed.schedule.placements,
@@ -159,6 +191,16 @@ test("createInitialState: two calls share no object identity", () => {
 
 test("createInitialState: clone is detached from the frozen fixture", () => {
 	const state = createInitialState();
+	assert.notEqual(
+		state,
+		FACTORY_FIXTURE,
+		"the initial state is never the frozen fixture object itself",
+	);
+	assert.notEqual(
+		state.committed,
+		FACTORY_FIXTURE.baseline,
+		"committed must not alias the frozen baseline revision",
+	);
 	assert.notEqual(
 		state.committed.schedule,
 		FACTORY_FIXTURE.baseline.schedule,

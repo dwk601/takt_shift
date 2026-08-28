@@ -43,6 +43,19 @@ export function draftState(schedule: Schedule): SandboxState {
 	};
 }
 
+/** The no-active-scenario state: committed, nothing drafted. */
+export function committedState(): SandboxState {
+	const baseline = { number: 1, schedule: clone(baselineSchedule) };
+	return {
+		status: "committed",
+		revision: 1,
+		committed: baseline,
+		revisions: [baseline],
+		scenarios: [],
+		activeScenarioId: null,
+	};
+}
+
 /** Replace one order's placement, leaving every other placement untouched. */
 export function withPlacement(
 	placements: Placement[],

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createInitialState } from "#/domain/fixture";
+import { isStale } from "#/domain/selectors";
+import { MAX_REVISIONS, MAX_SCENARIOS } from "#/domain/types";
 import type { SandboxState } from "#/domain/types";
 import type { Command } from "#/state/commands";
 import { reducer } from "#/state/reducer";
@@ -9,7 +11,9 @@ import {
 	baselinePlacements,
 	clone,
 	codes,
+	committedState as fixtureCommittedState,
 	draftScenario,
+	draftState as fixtureDraftState,
 	scheduleOf,
 	withPlacement,
 } from "./support";
@@ -32,6 +36,19 @@ const OPTIMIZE: Command = {
 };
 const REQUEST: Command = {
 	type: "request_review",
+	scenarioId: "sandbox-1",
+};
+const SELECT: Command = {
+	type: "select_scenario",
+	scenarioId: "sandbox-1",
+};
+const RENAME: Command = {
+	type: "rename_scenario",
+	scenarioId: "sandbox-1",
+	label: "Renamed",
+};
+const DELETE: Command = {
+	type: "delete_scenario",
 	scenarioId: "sandbox-1",
 };
 const REJECT: Command = { type: "reject_review" };
@@ -95,7 +112,7 @@ test("reducer: illegal-in-status from committed leaves state unchanged", () => {
 });
 
 test("reducer: illegal-in-status from draft leaves state unchanged", () => {
-	for (const command of [CREATE, REJECT, APPROVE] as Command[]) {
+	for (const command of [REJECT, APPROVE] as Command[]) {
 		const state = draftState();
 		const result = reducer(state, command);
 		assert.equal(result.state, state, `${command.type} returns the same state`);
@@ -118,6 +135,189 @@ test("reducer: illegal-in-status from in_review leaves state unchanged", () => {
 			`${command.type} from in_review is ILLEGAL_IN_STATUS`,
 		);
 	}
+});
+
+test("reducer: every scenario CRUD command is refused while in_review", () => {
+	const crud: Command[] = [
+		CREATE,
+		{ type: "create_scenario", scenarioId: "sandbox-9", label: "Nine" },
+		SELECT,
+		{ type: "select_scenario", scenarioId: null },
+		RENAME,
+		DELETE,
+	];
+	for (const command of crud) {
+		const state = inReviewState();
+		const result = reducer(state, command);
+		assert.equal(result.state, state, `${command.type} returns the same state`);
+		assert.deepEqual(
+			codes(result.rejections),
+			["ILLEGAL_IN_STATUS"],
+			`${command.type} from in_review is ILLEGAL_IN_STATUS`,
+		);
+		assert.equal(state.scenarios.length, 1, "no scenario was added or removed");
+		assert.equal(state.activeScenarioId, "sandbox-1");
+	}
+});
+
+test("reducer: scenarios can be created up to the limit, then refused", () => {
+	let state = committedState();
+	for (let index = 0; index < MAX_SCENARIOS; index += 1) {
+		const result = reducer(state, {
+			type: "create_scenario",
+			scenarioId: `sandbox-${index + 1}`,
+			label: `Scenario ${index + 1}`,
+		});
+		assert.deepEqual(
+			result.rejections,
+			[],
+			`creating scenario ${index + 1} must succeed`,
+		);
+		state = result.state;
+		assert.equal(state.scenarios.length, index + 1);
+		assert.equal(state.activeScenarioId, `sandbox-${index + 1}`);
+	}
+
+	const overflow = reducer(state, {
+		type: "create_scenario",
+		scenarioId: "sandbox-overflow",
+		label: "One too many",
+	});
+	assert.deepEqual(codes(overflow.rejections), ["SCENARIO_LIMIT_REACHED"]);
+	assert.equal(overflow.state, state, "the refused create changes nothing");
+	assert.equal(state.scenarios.length, MAX_SCENARIOS);
+});
+
+test("reducer: a duplicate scenario id is INVALID_INPUT", () => {
+	const state = draftState();
+	const result = reducer(state, {
+		type: "create_scenario",
+		scenarioId: "sandbox-1",
+		label: "Different label, same id",
+	});
+	assert.deepEqual(codes(result.rejections), ["INVALID_INPUT"]);
+	assert.equal(result.state, state, "state is unchanged");
+	assert.equal(result.state.scenarios.length, 1);
+	assert.equal(result.state.scenarios[0]?.label, "Verify scenario");
+});
+
+test("reducer: select, rename and delete of an unknown id are UNKNOWN_SCENARIO", () => {
+	const commands: Command[] = [
+		{ type: "select_scenario", scenarioId: "ghost" },
+		{ type: "rename_scenario", scenarioId: "ghost", label: "Ghost" },
+		{ type: "delete_scenario", scenarioId: "ghost" },
+	];
+	for (const state of [committedState(), draftState()]) {
+		for (const command of commands) {
+			const result = reducer(state, command);
+			assert.deepEqual(
+				codes(result.rejections),
+				["UNKNOWN_SCENARIO"],
+				`${command.type} on a missing id is UNKNOWN_SCENARIO`,
+			);
+			assert.equal(
+				result.state,
+				state,
+				`${command.type} on a missing id changes nothing`,
+			);
+		}
+	}
+});
+
+test("reducer: naming a non-active scenario is SCENARIO_NOT_ACTIVE", () => {
+	let state = committedState();
+	state = reducer(state, CREATE).state;
+	state = reducer(state, {
+		type: "create_scenario",
+		scenarioId: "sandbox-2",
+		label: "Second",
+	}).state;
+	assert.equal(state.activeScenarioId, "sandbox-2");
+
+	for (const command of [MOVE, OPTIMIZE, REQUEST] as Command[]) {
+		const result = reducer(state, command);
+		assert.deepEqual(
+			codes(result.rejections),
+			["SCENARIO_NOT_ACTIVE"],
+			`${command.type} against a non-active scenario is SCENARIO_NOT_ACTIVE`,
+		);
+		assert.equal(
+			result.state,
+			state,
+			`${command.type} against a non-active scenario changes nothing`,
+		);
+		assert.equal(result.improved, undefined);
+	}
+});
+
+test("reducer: deleting the active scenario clears the selection", () => {
+	let state = committedState();
+	state = reducer(state, CREATE).state;
+	state = reducer(state, {
+		type: "create_scenario",
+		scenarioId: "sandbox-2",
+		label: "Second",
+	}).state;
+	assert.equal(state.activeScenarioId, "sandbox-2");
+
+	const other = reducer(state, DELETE);
+	assert.deepEqual(other.rejections, []);
+	assert.equal(
+		other.state.activeScenarioId,
+		"sandbox-2",
+		"deleting an inactive scenario keeps the selection",
+	);
+	assert.deepEqual(
+		other.state.scenarios.map((scenario) => scenario.id),
+		["sandbox-2"],
+	);
+	assert.equal(other.state.status, "draft");
+
+	const active = reducer(state, {
+		type: "delete_scenario",
+		scenarioId: "sandbox-2",
+	});
+	assert.deepEqual(active.rejections, []);
+	assert.equal(active.state.activeScenarioId, null);
+	assert.deepEqual(
+		active.state.scenarios.map((scenario) => scenario.id),
+		["sandbox-1"],
+	);
+	assert.equal(
+		active.state.status,
+		"committed",
+		"no active scenario means the sandbox is back to the committed view",
+	);
+});
+
+test("reducer: rename changes only the label of the named scenario", () => {
+	const state = draftState();
+	const before = state.scenarios[0];
+	assert.ok(before);
+	const result = reducer(state, RENAME);
+	assert.deepEqual(result.rejections, []);
+	const after = result.state.scenarios[0];
+	assert.ok(after);
+	assert.equal(after.label, "Renamed");
+	assert.deepEqual({ ...after, label: before.label }, before);
+	assert.deepEqual(result.state.committed, state.committed);
+	assert.equal(result.state.revision, state.revision);
+});
+
+test("reducer: the support helpers describe the shape the reducer produces", () => {
+	assert.deepEqual(
+		fixtureCommittedState(),
+		committedState(),
+		"the hand-written committed state matches createInitialState()",
+	);
+	const drafted = draftState();
+	const scenario = drafted.scenarios[0];
+	assert.ok(scenario);
+	assert.deepEqual(
+		drafted,
+		fixtureDraftState(scenario.schedule),
+		"the hand-written draft state matches what create_scenario returns",
+	);
 });
 
 test("reducer: create_scenario branches from the committed revision", () => {
@@ -263,6 +463,108 @@ test("reducer: approve_and_commit increments the revision by exactly 1", () => {
 	assert.deepEqual(result.state.committed.schedule, state.scenarios[0]?.schedule);
 });
 
+test("reducer: a commit appends a revision and keeps the other drafts", () => {
+	let state = committedState();
+	state = reducer(state, CREATE).state;
+	state = reducer(state, {
+		type: "create_scenario",
+		scenarioId: "sandbox-2",
+		label: "Second",
+	}).state;
+	state = reducer(state, SELECT).state;
+	state = reducer(state, MOVE).state;
+	state = reducer(state, REQUEST).state;
+	assert.equal(state.status, "in_review");
+	const reviewed = state.scenarios.find(
+		(scenario) => scenario.id === "sandbox-1",
+	);
+	const untouched = state.scenarios.find(
+		(scenario) => scenario.id === "sandbox-2",
+	);
+	assert.ok(reviewed && untouched);
+
+	const result = reducer(state, APPROVE);
+	assert.deepEqual(result.rejections, []);
+	const next = result.state;
+
+	assert.deepEqual(
+		next.revisions.map((revision) => revision.number),
+		[1, 2],
+		"the commit appends exactly one revision",
+	);
+	assert.deepEqual(next.revisions[1]?.schedule, reviewed.schedule);
+	assert.deepEqual(next.revisions[0], state.revisions[0]);
+	assert.deepEqual(next.committed, next.revisions[1]);
+
+	assert.deepEqual(
+		next.scenarios.map((scenario) => scenario.id),
+		["sandbox-2"],
+		"only the reviewed scenario is removed",
+	);
+	assert.deepEqual(next.scenarios[0], untouched, "the other draft is intact");
+	assert.equal(
+		isStale(untouched, next),
+		true,
+		"a draft branched from the old revision is now stale",
+	);
+	assert.equal(isStale(untouched, state), false);
+	assert.equal(next.activeScenarioId, null);
+	assert.equal(next.status, "committed");
+});
+
+test("reducer: revision history trims to the newest 25", () => {
+	let state = committedState();
+	const commits = MAX_REVISIONS + 4;
+	for (let index = 0; index < commits; index += 1) {
+		const scenarioId = `sandbox-${index + 1}`;
+		state = reducer(state, {
+			type: "create_scenario",
+			scenarioId,
+			label: `Pass ${index + 1}`,
+		}).state;
+		state = reducer(state, { type: "request_review", scenarioId }).state;
+		const committed = reducer(state, APPROVE);
+		assert.deepEqual(
+			committed.rejections,
+			[],
+			`commit ${index + 1} must succeed`,
+		);
+		state = committed.state;
+		assert.ok(
+			state.revisions.length <= MAX_REVISIONS,
+			`retention must never exceed ${MAX_REVISIONS}`,
+		);
+	}
+
+	assert.equal(state.revision, commits + 1);
+	assert.equal(state.revisions.length, MAX_REVISIONS);
+	assert.deepEqual(
+		state.revisions.map((revision) => revision.number),
+		Array.from(
+			{ length: MAX_REVISIONS },
+			(_unused, index) => state.revision - MAX_REVISIONS + 1 + index,
+		),
+		"the newest revisions are kept and the oldest are dropped",
+	);
+	const newest = state.revisions[state.revisions.length - 1];
+	assert.ok(newest);
+	assert.deepEqual(
+		state.committed,
+		newest,
+		"committed deep-equals the last retained revision",
+	);
+	assert.notEqual(
+		state.committed,
+		newest,
+		"committed must be a clone, never the same object as the retained revision",
+	);
+	assert.notEqual(state.committed.schedule, newest.schedule);
+	assert.notEqual(
+		state.committed.schedule.placements,
+		newest.schedule.placements,
+	);
+});
+
 test("reducer: approve_and_commit is the sole writer of revision", () => {
 	const cases: { state: SandboxState; command: Command }[] = [
 		{ state: committedState(), command: CREATE },
@@ -341,12 +643,24 @@ test("reducer: reset_sandbox deep-equals createInitialState() after a commit", (
 	state = reducer(state, REQUEST).state;
 	state = reducer(state, APPROVE).state;
 	assert.equal(state.revision, 2);
+	state = reducer(state, {
+		type: "create_scenario",
+		scenarioId: "sandbox-2",
+		label: "Left over",
+	}).state;
+	assert.equal(state.scenarios.length, 1);
+	assert.equal(state.revisions.length, 2);
 
 	const reset = reducer(state, RESET).state;
 	assert.deepEqual(reset, createInitialState());
 	assert.equal(reset.revision, 1);
 	assert.equal(reset.status, "committed");
-	assert.deepEqual(reset.scenarios, []);
+	assert.deepEqual(reset.scenarios, [], "reset empties the scenario list");
+	assert.deepEqual(
+		reset.revisions,
+		[createInitialState().committed],
+		"reset restores the revision history to the baseline alone",
+	);
 	assert.equal(reset.activeScenarioId, null);
 	assert.notEqual(
 		reset.committed.schedule,
@@ -377,9 +691,11 @@ test("reducer: no KPI or diff values are stored on state", () => {
 		);
 	}
 	assert.deepEqual(Object.keys(state).sort(), [
+		"activeScenarioId",
 		"committed",
 		"revision",
-		"scenario",
+		"revisions",
+		"scenarios",
 		"status",
 	]);
 });
@@ -394,8 +710,8 @@ test("reducer: a full two-cycle flow replays identically", () => {
 		REQUEST,
 		APPROVE,
 		{ type: "create_scenario", scenarioId: "sandbox-2", label: "Second pass" },
-		OPTIMIZE,
-		REQUEST,
+		{ type: "optimize_scenario", scenarioId: "sandbox-2" },
+		{ type: "request_review", scenarioId: "sandbox-2" },
 		APPROVE,
 	];
 	const replay = (): { state: SandboxState; log: string[] } => {
@@ -461,8 +777,9 @@ test("store: dispatchCommand returns that command's own result and notifies", as
 	const rejected = await store.dispatchCommand(CREATE);
 	assert.equal(rejected.ok, true);
 	if (!rejected.ok) return;
-	assert.deepEqual(codes(rejected.rejections), ["ILLEGAL_IN_STATUS"]);
+	assert.deepEqual(codes(rejected.rejections), ["INVALID_INPUT"]);
 	assert.equal(store.getState().status, "draft");
+	assert.equal(store.getState().scenarios.length, 1);
 	assert.equal(rejected.improved, undefined);
 	assert.equal(notifications, 3);
 
