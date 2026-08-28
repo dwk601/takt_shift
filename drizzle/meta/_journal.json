@@ -8,6 +8,13 @@
       "when": 1787933197744,
       "tag": "0000_third_purple_man",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1787937412758,
+      "tag": "0001_dizzy_peter_quill",
+      "breakpoints": true
     }
   ]
 }

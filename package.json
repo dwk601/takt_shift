@@ -20,13 +20,14 @@
     "check": "biome check"
   },
   "dependencies": {
-    "@clerk/tanstack-react-start": "^1.5.8",
+    "@better-auth/drizzle-adapter": "^1.7.2",
     "@mcp-b/global": "^5.0.1",
     "@mcp-b/react-webmcp": "^5.0.1",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-router": "latest",
     "@tanstack/react-start": "latest",
-    "better-sqlite3": "^13.0.3",
+    "better-auth": "^1.7.2",
+    "better-sqlite3": "^12.11.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.2",
@@ -52,5 +53,8 @@
     "tsx": "^4.21.0",
     "typescript": "^6.0.2",
     "vite": "^8.0.0"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true
   }
 }

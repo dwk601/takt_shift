@@ -1,4 +1,3 @@
-import { useAuth } from "@clerk/tanstack-react-start";
 import { useWebMCP } from "@mcp-b/react-webmcp";
 import { useEffect, useState } from "react";
 import { diffAgainstBaseline } from "../domain/diff";
@@ -10,6 +9,7 @@ import type {
 	Violation,
 	ViolationCode,
 } from "../domain/types";
+import { authClient } from "../lib/auth-client";
 import type { Command } from "../state/commands";
 import {
 	useScenarioSnapshot,
@@ -325,8 +325,8 @@ export function WebMcpBootstrap() {
 }
 
 export function AuthenticatedWebMcpBootstrap() {
-	const { isLoaded, isSignedIn } = useAuth();
+	const { isPending, data } = authClient.useSession();
 	const ready = useMcpRuntimeReady();
-	if (!ready || !isLoaded || !isSignedIn) return null;
+	if (!ready || isPending || !data) return null;
 	return <AuthenticatedTools />;
 }

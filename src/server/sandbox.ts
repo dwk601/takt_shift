@@ -1,13 +1,13 @@
-import { auth } from "@clerk/tanstack-react-start/server";
 import { redirect } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import type { MutatingServerResult } from "./auth-result";
 import { dispatchForUser, loadOrSeed } from "./sandbox-repo";
+import { getSessionUserId } from "./session";
 import { validateCommand } from "./validate-command";
 
 export const loadSandbox = createServerFn({ method: "GET" }).handler(
 	async () => {
-		const { userId } = await auth();
+		const userId = await getSessionUserId();
 		if (!userId) throw redirect({ href: "/sign-in" });
 		return loadOrSeed(userId);
 	},
@@ -16,7 +16,7 @@ export const loadSandbox = createServerFn({ method: "GET" }).handler(
 export const dispatchCommand = createServerFn({ method: "POST" })
 	.validator((data: unknown) => data)
 	.handler(async ({ data }): Promise<MutatingServerResult> => {
-		const { userId } = await auth();
+		const userId = await getSessionUserId();
 		if (!userId) return { ok: false, reason: "unauthenticated" };
 
 		const parsed = validateCommand(data);

@@ -19,7 +19,6 @@
   "framework": "react",
   "chosenAddOns": [
     "biome",
-    "clerk",
     "drizzle",
     "shadcn"
   ]

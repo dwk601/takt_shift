@@ -1,4 +1,3 @@
-import { SignInButton } from "@clerk/tanstack-react-start";
 import { useState } from "react";
 import type { Violation } from "../domain/types";
 import { useScenarioSnapshot } from "../state/scenario-context";
@@ -54,7 +53,12 @@ export function SandboxPage() {
 						role="alert"
 					>
 						<span>Your session expired. Sign in to save further changes.</span>
-						<SignInButton />
+						<a
+							className="rounded border border-line bg-surface px-3 py-2 font-semibold text-fg hover:bg-surface-raised focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+							href="/sign-in"
+						>
+							Sign in
+						</a>
 					</div>
 				)}
 				<header className="flex flex-wrap items-end justify-between gap-8 border-b border-line pb-8">
