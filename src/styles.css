@@ -88,7 +88,6 @@ body {
 .page-wrap {
 	width: min(1200px, 100%);
 	margin-inline: auto;
-	padding-inline: 1rem;
 }
 
 .ui-transition {
