@@ -6,6 +6,8 @@ import { reducer } from "./reducer";
 export interface ScenarioDispatchResult {
 	state: SandboxState;
 	rejections: Violation[];
+	improved?: boolean;
+	boundExhausted?: boolean;
 }
 
 export interface ScenarioStore {

@@ -65,14 +65,6 @@ function sequenceForMachine(
 		.sort(comparePlacements);
 }
 
-function machineIds(placements: Placement[]): string[] {
-	const ids = FACTORY_FIXTURE.machines.map((machine) => machine.id);
-	for (const placement of placements) {
-		if (!ids.includes(placement.machineId)) ids.push(placement.machineId);
-	}
-	return ids.sort(compareStrings);
-}
-
 function positionForPlacement(
 	placements: Placement[],
 	placement: Placement,
@@ -202,10 +194,4 @@ export function diffAgainstBaseline(
 		changes,
 		violations,
 	};
-}
-
-export function scheduleMachineIds(schedule: {
-	placements: Placement[];
-}): string[] {
-	return machineIds(schedule.placements);
 }

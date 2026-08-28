@@ -1,5 +1,7 @@
 export type ScenarioStatus = "committed" | "draft" | "in_review";
 
+export const OVERTIME_CAP_MINUTES = 360;
+
 export interface Machine {
 	id: string;
 	name: string;
@@ -52,7 +54,8 @@ export type ViolationCode =
 	| "UNKNOWN_ORDER"
 	| "UNKNOWN_MACHINE"
 	| "CAPABILITY_MISMATCH"
-	| "ILLEGAL_IN_STATUS";
+	| "ILLEGAL_IN_STATUS"
+	| "INVALID_INPUT";
 
 export interface Violation {
 	code: ViolationCode;

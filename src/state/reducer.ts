@@ -11,6 +11,8 @@ import type { Command } from "./commands";
 export interface ReducerResult {
 	state: SandboxState;
 	rejections: Violation[];
+	improved?: boolean;
+	boundExhausted?: boolean;
 }
 
 function illegalInStatus(
@@ -89,11 +91,18 @@ export function reducer(state: SandboxState, command: Command): ReducerResult {
 			}
 			const result = optimize(state.scenario);
 			if (!result.improved) {
-				return { state, rejections: result.violations };
+				return {
+					state,
+					rejections: result.violations,
+					improved: result.improved,
+					boundExhausted: result.boundExhausted,
+				};
 			}
 			return {
 				state: { ...state, scenario: result.scenario },
 				rejections: result.violations,
+				improved: result.improved,
+				boundExhausted: result.boundExhausted,
 			};
 		}
 

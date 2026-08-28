@@ -13,14 +13,29 @@ import { ViolationList } from "./violation-list";
 export function SandboxPage() {
 	const state = useScenarioSnapshot();
 	const [lastRejections, setLastRejections] = useState<Violation[]>([]);
+	const [lastOptimization, setLastOptimization] = useState<{
+		improved: boolean;
+		boundExhausted: boolean;
+	} | null>(null);
 	const currentSchedule = state.scenario?.schedule ?? state.committed.schedule;
 
 	function handleCommandResult(result: ScenarioDispatchResult) {
 		setLastRejections(result.rejections);
+		setLastOptimization(
+			result.improved === undefined
+				? null
+				: {
+						improved: result.improved,
+						boundExhausted: result.boundExhausted ?? false,
+					},
+		);
 	}
 
 	return (
-		<main className="page-wrap py-6 sm:py-10">
+		<main
+			className="page-wrap py-6 sm:py-10"
+			inert={state.status === "in_review"}
+		>
 			<header className="rise-in mb-8 flex flex-wrap items-end justify-between gap-5">
 				<div>
 					<p className="island-kicker">TAKT / SHIFT</p>
@@ -45,6 +60,23 @@ export function SandboxPage() {
 				<FactoryInspector state={state} />
 				<Controls onCommandResult={handleCommandResult} />
 				<ViolationList violations={lastRejections} />
+				{lastOptimization && (
+					<section
+						aria-live="polite"
+						className="rounded-2xl border border-teal-900/10 bg-teal-50/70 p-4 text-sm text-teal-950 dark:border-white/10 dark:bg-teal-950/25 dark:text-teal-100"
+					>
+						<p className="font-extrabold">
+							{lastOptimization.improved
+								? "Optimizer found a feasible improvement."
+								: "Optimizer found no feasible improvement; the draft is unchanged."}
+						</p>
+						{lastOptimization.boundExhausted && (
+							<p className="mt-1">
+								The bounded search stopped after reaching its candidate limit.
+							</p>
+						)}
+					</section>
+				)}
 				<ScenarioBoard state={state} onCommandResult={handleCommandResult} />
 				<KpiPanel schedule={currentSchedule} />
 				<ComparisonView state={state} />

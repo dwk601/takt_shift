@@ -57,6 +57,8 @@ interface ToolResult<T = unknown> {
 	ok: boolean;
 	data?: T;
 	state?: unknown;
+	improved?: boolean;
+	boundExhausted?: boolean;
 	rejections: Violation[];
 }
 
@@ -87,6 +89,10 @@ function commandResult(result: ScenarioDispatchResult): ToolResult {
 	return serialize({
 		ok: result.rejections.length === 0,
 		state: result.state,
+		...(result.improved === undefined ? {} : { improved: result.improved }),
+		...(result.boundExhausted === undefined
+			? {}
+			: { boundExhausted: result.boundExhausted }),
 		rejections: result.rejections,
 	});
 }
@@ -199,7 +205,7 @@ function CommittedTools() {
 				const label = parseString(input.label);
 				if (!scenarioId || !label) {
 					return rejection(
-						"ILLEGAL_IN_STATUS",
+						"INVALID_INPUT",
 						"scenarioId and label must be non-empty strings.",
 					);
 				}
@@ -232,7 +238,7 @@ function DraftTools() {
 				const before = parseBeforeOrderId(input.beforeOrderId);
 				if (!orderId || !machineId || !before.valid) {
 					return rejection(
-						"ILLEGAL_IN_STATUS",
+						"INVALID_INPUT",
 						"orderId and machineId must be strings; beforeOrderId must be a string or null.",
 					);
 				}

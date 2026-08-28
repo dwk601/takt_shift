@@ -21,6 +21,7 @@ export interface PlaceOrderResult {
 export interface OptimizeResult {
 	scenario: Scenario;
 	improved: boolean;
+	boundExhausted: boolean;
 	violations: Violation[];
 }
 
@@ -477,7 +478,12 @@ export function optimize(scenario: Scenario): OptimizeResult {
 		baselineSchedule,
 	);
 	if (currentViolations.length > 0) {
-		return { scenario, improved: false, violations: currentViolations };
+		return {
+			scenario,
+			improved: false,
+			boundExhausted: false,
+			violations: currentViolations,
+		};
 	}
 
 	const currentKpis = computeKpis(scenario.schedule);
@@ -498,14 +504,21 @@ export function optimize(scenario: Scenario): OptimizeResult {
 	const assignment = new Array<number>(nonProtectedOrders.length).fill(0);
 	const maximumCandidates = 60_000;
 	let exploredCandidates = 0;
+	let boundExhausted = false;
 	let bestSchedule: Schedule | null = null;
 	let bestKpis: ReturnType<typeof computeKpis> | null = null;
 	let bestDump = "";
 
 	const evaluateOrdering = (ordering: Order[], index: number): void => {
-		if (exploredCandidates >= maximumCandidates) return;
+		if (exploredCandidates >= maximumCandidates) {
+			boundExhausted = true;
+			return;
+		}
 		if (index === ordering.length) {
 			exploredCandidates += 1;
+			if (exploredCandidates >= maximumCandidates) {
+				boundExhausted = true;
+			}
 			const candidate = buildCandidate(shapes, ordering, assignment);
 			if (!candidate) return;
 
@@ -538,14 +551,20 @@ export function optimize(scenario: Scenario): OptimizeResult {
 			machineIndex < shapes.length;
 			machineIndex += 1
 		) {
-			if (exploredCandidates >= maximumCandidates) return;
+			if (exploredCandidates >= maximumCandidates) {
+				boundExhausted = true;
+				return;
+			}
 			assignment[index] = machineIndex;
 			evaluateOrdering(ordering, index + 1);
 		}
 	};
 
 	for (const ordering of orderings) {
-		if (exploredCandidates >= maximumCandidates) break;
+		if (exploredCandidates >= maximumCandidates) {
+			boundExhausted = true;
+			break;
+		}
 		evaluateOrdering(ordering, 0);
 	}
 
@@ -554,12 +573,18 @@ export function optimize(scenario: Scenario): OptimizeResult {
 		!bestKpis ||
 		compareObjective(bestKpis, currentKpis) >= 0
 	) {
-		return { scenario, improved: false, violations: [] };
+		return {
+			scenario,
+			improved: false,
+			boundExhausted,
+			violations: [],
+		};
 	}
 
 	return {
 		scenario: { ...scenario, schedule: bestSchedule },
 		improved: true,
+		boundExhausted,
 		violations: [],
 	};
 }

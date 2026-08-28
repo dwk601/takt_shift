@@ -69,6 +69,7 @@ export function Controls({ onCommandResult }: ControlsProps) {
 				</button>
 				<button
 					className="rounded-xl border border-emerald-900/15 bg-white/70 px-4 py-2.5 text-sm font-extrabold text-slate-800 shadow-sm hover:bg-white disabled:cursor-not-allowed disabled:opacity-45 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
+					disabled={state.status === "in_review"}
 					onClick={() => dispatch({ type: "reset_sandbox" })}
 					type="button"
 				>

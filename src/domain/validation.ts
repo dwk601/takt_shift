@@ -7,6 +7,7 @@ import type {
 	ShiftCalendar,
 	Violation,
 } from "./types";
+import { OVERTIME_CAP_MINUTES } from "./types";
 
 export interface ProtectedPlacementSnapshot {
 	orderId: string;
@@ -20,13 +21,8 @@ export interface ScheduleValidationContext {
 	machines: readonly Machine[];
 	calendar: ShiftCalendar;
 	protectedPlacements?: readonly ProtectedPlacementSnapshot[];
-	protectedPlacementSnapshot?: readonly ProtectedPlacementSnapshot[];
-	protectedSchedule?: Schedule;
-	referenceSchedule?: Schedule;
-	protectedReferenceSchedule?: Schedule;
 }
 
-export type FactoryValidationContext = ScheduleValidationContext;
 export type ProtectedPlacementReference =
 	| Schedule
 	| readonly ProtectedPlacementSnapshot[];
@@ -153,21 +149,7 @@ function resolveContext(
 	if (!context) return fallback;
 
 	const protectedPlacements =
-		context.protectedPlacements ??
-		context.protectedPlacementSnapshot ??
-		(context.protectedSchedule
-			? getProtectedPlacementSnapshot(context.protectedSchedule, context.orders)
-			: context.referenceSchedule
-				? getProtectedPlacementSnapshot(
-						context.referenceSchedule,
-						context.orders,
-					)
-				: context.protectedReferenceSchedule
-					? getProtectedPlacementSnapshot(
-							context.protectedReferenceSchedule,
-							context.orders,
-						)
-					: fallback.protectedPlacements);
+		context.protectedPlacements ?? fallback.protectedPlacements;
 
 	return {
 		orders: context.orders ?? fallback.orders,
@@ -251,10 +233,10 @@ function validateScheduleInternal(
 		}
 	}
 
-	if (totalOvertime > 360) {
+	if (totalOvertime > OVERTIME_CAP_MINUTES) {
 		pushViolation(violations, {
 			code: "OVERTIME_CAP_EXCEEDED",
-			message: `Total overtime is ${totalOvertime} minutes; the cap is 360 minutes.`,
+			message: `Total overtime is ${totalOvertime} minutes; the cap is ${OVERTIME_CAP_MINUTES} minutes.`,
 		});
 	}
 
@@ -315,25 +297,4 @@ export function validateFixtureSchedule(
 		schedule,
 		createFixtureValidationContext(protectedReference),
 	);
-}
-
-export function validateScheduleAgainstFixture(
-	schedule: Schedule,
-	protectedReference: ProtectedPlacementReference = baselineSchedule,
-): Violation[] {
-	return validateFixtureSchedule(schedule, protectedReference);
-}
-
-export function validateCandidateAgainstFixture(
-	schedule: Schedule,
-	protectedReference: ProtectedPlacementReference = baselineSchedule,
-): Violation[] {
-	return validateFixtureSchedule(schedule, protectedReference);
-}
-
-export function validateAgainstFixture(
-	schedule: Schedule,
-	protectedReference: ProtectedPlacementReference = baselineSchedule,
-): Violation[] {
-	return validateFixtureSchedule(schedule, protectedReference);
 }
