@@ -20,8 +20,6 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 	const comparison = scenario
 		? diffAgainstBaseline(scenario, state.committed)
 		: null;
-	const diffRendered = comparison !== null;
-
 	if (!scenario || !comparison) return null;
 
 	return (
@@ -99,7 +97,7 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 
 				<div className="mt-6 flex flex-wrap justify-end gap-3">
 					<button
-						className="rounded border border-transparent bg-transparent px-4 py-2.5 text-sm font-semibold text-fg-muted outline-none hover:bg-surface-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px ui-transition"
+						className="rounded border border-transparent bg-transparent px-4 py-2.5 text-sm font-semibold text-fg-muted outline-hidden hover:bg-surface-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px ui-transition"
 						onClick={() =>
 							onCommandResult(dispatchCommand({ type: "reject_review" }))
 						}
@@ -108,8 +106,8 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 						Reject and return to draft
 					</button>
 					<button
-						className="rounded border border-accent bg-accent px-5 py-2.5 text-sm font-semibold text-accent-fg outline-none hover:bg-accent/90 focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px ui-transition disabled:cursor-not-allowed disabled:opacity-45"
-						disabled={!diffRendered || comparison.violations.length > 0}
+						className="rounded border border-accent bg-accent px-5 py-2.5 text-sm font-semibold text-accent-fg outline-hidden hover:bg-accent/90 focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px ui-transition disabled:cursor-not-allowed disabled:opacity-45"
+						disabled={comparison.violations.length > 0}
 						onClick={() => {
 							if (!comparison) return;
 							onCommandResult(dispatchCommand({ type: "approve_and_commit" }));

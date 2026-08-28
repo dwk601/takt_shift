@@ -196,6 +196,37 @@ test("controls: the inputs stay disabled outside committed status", () => {
 	}
 });
 
+test("controls: focusable controls use outline-hidden, never outline-none", () => {
+	assert.equal(
+		/\boutline-none\b/.test(controls),
+		false,
+		"controls.tsx must not use outline-none",
+	);
+	const focusable = [
+		...controlButtons.map((button) => button.block),
+		...[...controls.matchAll(/<input\b/g)].map((match) => {
+			const start = match.index ?? 0;
+			return controls.slice(start, findTagEnd(controls, start) + 1);
+		}),
+	];
+	for (const block of focusable) {
+		assert.ok(
+			/\boutline-hidden\b/.test(block) ||
+				/className=\{[^}]*Class/.test(block),
+			`focusable control must reset the outline with outline-hidden:\n${block}`,
+		);
+	}
+	const classConstants = [
+		...controls.matchAll(/const\s+\w*[Cc]lass\w*\s*=\s*[^;]*;/g),
+	].filter((match) => /focus-visible:ring/.test(match[0]));
+	for (const constant of classConstants) {
+		assert.ok(
+			/\boutline-hidden\b/.test(constant[0]),
+			`shared button classes must use outline-hidden: ${constant[0]}`,
+		);
+	}
+});
+
 test("controls: slop classes are gone", () => {
 	for (const pattern of [
 		/island-kicker/,
@@ -334,17 +365,32 @@ test("approval-dialog: dialog semantics are unchanged", () => {
 	assert.ok(approvalDialog.includes('id="approval-dialog-title"'));
 });
 
-test("approval-dialog: approve stays gated on the diff and violations", () => {
+test("approval-dialog: approve is gated on comparison violations", () => {
 	const approve = buttonByLabel(dialogButtons, "Approve and commit");
 	const disabled = attribute(approve.block, "disabled");
+	assert.ok(disabled !== "", "approve keeps a disabled gate");
 	assert.ok(
-		/diffRendered/.test(disabled),
-		`approve must wait for the rendered diff, got: ${disabled}`,
+		/comparison\.violations\.length\s*>\s*0/.test(disabled),
+		`approve must be blocked by comparison violations, got: ${disabled}`,
 	);
-	assert.ok(
-		/violations\.length\s*>\s*0/.test(disabled),
-		`approve must be blocked by violations, got: ${disabled}`,
+});
+
+test("approval-dialog: focusable controls use outline-hidden, never outline-none", () => {
+	assert.equal(
+		/\boutline-none\b/.test(approvalDialog),
+		false,
+		"approval-dialog.tsx must not use outline-none",
 	);
+	for (const button of dialogButtons) {
+		assert.ok(
+			/\boutline-hidden\b/.test(button.block),
+			`"${button.label}" must reset the outline with outline-hidden`,
+		);
+		assert.ok(
+			/focus-visible:ring/.test(button.block),
+			`"${button.label}" keeps a visible focus ring`,
+		);
+	}
 });
 
 test("approval-dialog: approve_and_commit is dispatched only from onClick", () => {
