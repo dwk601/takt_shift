@@ -595,6 +595,75 @@ test("focus: closing a review restores focus to the request-review control", () 
 	);
 });
 
+test("focus: the restore skips an unfocusable opener and falls back to <main>", () => {
+	// Approving commits the scenario, which disables "Request human review".
+	// focus() on a disabled button is a no-op, so an unguarded restore strands
+	// focus on <body> and the next Tab starts from the top of the document.
+	const closing = guardedBlock(
+		sandboxPage,
+		/if\s*\(\s*!isInReview\s*&&\s*wasInReview\s*\)/,
+	);
+	const declaration = closing.match(
+		/const\s+(\w+)\s*=\s*(?:reviewOpenerRef|openerRef)\.current/,
+	);
+	assert.ok(
+		declaration,
+		"the restore must read the captured opener out of its ref",
+	);
+	const opener = declaration[1];
+
+	assert.ok(
+		new RegExp(
+			`!\\s*${opener}\\??\\.disabled|${opener}\\??\\.disabled\\s*===\\s*false|` +
+				`${opener}\\??\\.matches\\(\\s*["'](?::enabled|:not\\(:disabled\\))["']\\s*\\)`,
+		).test(closing),
+		`the restore must check that the opener is not disabled, got: ${closing.replace(/\s+/g, " ")}`,
+	);
+	assert.ok(
+		new RegExp(`${opener}\\??\\.isConnected`).test(closing),
+		"the opener must still be in the document before it is focused",
+	);
+
+	const focusCalls = [...closing.matchAll(/\.focus\(\)/g)];
+	assert.ok(
+		focusCalls.length >= 2,
+		"the restore needs both an opener focus and a fallback focus",
+	);
+	const openerFocus = closing.search(
+		new RegExp(`${opener}\\s*\\??\\.?\\s*focus\\(\\)`),
+	);
+	assert.ok(
+		openerFocus >= 0,
+		`a focusable opener must still receive focus, so rejecting a review returns to "Request human review", got: ${closing.replace(/\s+/g, " ")}`,
+	);
+
+	const fallback = closing.slice(openerFocus);
+	assert.ok(
+		/querySelector[^\n]*["'`]main["'`]|["'`]main["'`][\s\S]{0,80}?\.focus\(\)/.test(
+			fallback,
+		),
+		`the fallback target must be <main>, got: ${fallback.replace(/\s+/g, " ")}`,
+	);
+	assert.ok(
+		/\.focus\(\)/.test(fallback.slice(fallback.indexOf("main"))),
+		"the fallback must actually move focus, not merely look <main> up",
+	);
+	const mainTagStart = sandboxPage.indexOf("<main");
+	const mainTag = sandboxPage.slice(
+		mainTagStart,
+		findTagEnd(sandboxPage, mainTagStart) + 1,
+	);
+	assert.ok(
+		/tabIndex\s*=\s*-1/.test(closing) || /tabIndex=\{-1\}/.test(mainTag),
+		"<main> must be made programmatically focusable (tabIndex -1) or focus() is a no-op",
+	);
+	assert.equal(
+		/\[role="dialog"\]|document\.body\.focus\(\)/.test(closing),
+		false,
+		"the fallback must not target the unmounted dialog or <body>",
+	);
+});
+
 test("focus: while a review is open only the dialog is reachable", () => {
 	const mainStart = sandboxPage.indexOf("<main");
 	assert.ok(mainStart >= 0, "sandbox-page.tsx renders a <main>");

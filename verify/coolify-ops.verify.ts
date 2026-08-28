@@ -338,6 +338,65 @@ test("backup: backups are stored outside the /data mount", () => {
 	}
 });
 
+test("backup: the host path is derived from the directory mount, not a file mount", () => {
+	// The mount is `/var/lib/takt_shift` → `/data`. Describing it as
+	// `/var/lib/takt_shift/takt.db` → `/data/takt.db` contradicts the rule that
+	// takt.db is never mounted as a single file, and would have an operator
+	// create a bind mount that breaks SQLite's -wal/-shm siblings on restore.
+	const mappings = [
+		...coolifyText.matchAll(/(\/\S+?)\s*(?:→|->|-->)\s*(\/[^\s,.;)]+)/g),
+	];
+	assert.ok(
+		mappings.length > 0,
+		"the Coolify docs must still map the host path to the container path",
+	);
+	for (const [text, host, container] of mappings) {
+		assert.equal(
+			/\.db$/.test(host) || /\.db$/.test(container),
+			false,
+			`a documented mount must map directories, never the database file: ${text}`,
+		);
+		assert.equal(
+			container,
+			"/data",
+			`the container side of a mount is the /data directory: ${text}`,
+		);
+	}
+	forbids(
+		coolifyText,
+		/takt\.db\s*(?:→|->|-->)/,
+		"takt.db presented as the source of a bind mount",
+	);
+	forbids(
+		coolifyText,
+		/(?:bind )?mount[^.]*\/data\/takt\.db/i,
+		"/data/takt.db presented as a mount destination",
+	);
+	requires(
+		backupText,
+		/director(?:y|ies)[^.]*mount[^.]*\/var\/lib\/takt_shift\s*(?:→|->|-->)\s*\/data\b(?!\/)/i,
+		"the backup host path follows from the directory mount /var/lib/takt_shift → /data",
+	);
+	requires(
+		backupText,
+		/\/var\/lib\/takt_shift\/takt\.db[^.]*\bhost\b|\bhost\b[^.]*\/var\/lib\/takt_shift\/takt\.db/i,
+		"the live file resolves to /var/lib/takt_shift/takt.db on the host",
+	);
+	const hostCommands = codeLines(backup).filter((line) =>
+		line.includes("/var/lib/takt_shift"),
+	);
+	assert.ok(
+		hostCommands.length > 0,
+		"the Backup section keeps a host-side .backup example",
+	);
+	for (const command of hostCommands) {
+		assert.ok(
+			command.includes("/var/lib/takt_shift/takt.db"),
+			`the host-side backup reads the live file under the mounted directory: ${command}`,
+		);
+	}
+});
+
 test("backup: a retention schedule is documented", () => {
 	const retention = sentences(backup).filter((sentence) =>
 		/\bretain\b|\bretention\b|\brotat/i.test(sentence),
