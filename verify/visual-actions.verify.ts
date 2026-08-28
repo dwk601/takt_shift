@@ -113,6 +113,27 @@ function guardedBlock(source: string, condition: RegExp): string {
 	throw new Error(`unterminated ${condition.source} block`);
 }
 
+/** The balanced `{ ... }` body of the named function declaration. */
+function functionBody(source: string, name: string): string {
+	const signature = new RegExp(
+		`(?:async\\s+)?function\\s+${name}\\s*\\(`,
+	);
+	const match = signature.exec(source);
+	assert.ok(match, `expected a function ${name}(...)`);
+	const open = source.indexOf("{", (match.index ?? 0) + match[0].length);
+	assert.ok(open > 0, `${name} must open a body`);
+	let depth = 0;
+	for (let index = open; index < source.length; index += 1) {
+		const char = source[index];
+		if (char === "{") depth += 1;
+		else if (char === "}") {
+			depth -= 1;
+			if (depth === 0) return source.slice(open, index + 1);
+		}
+	}
+	throw new Error(`unterminated ${name} body`);
+}
+
 function buttonByLabel(buttons: ButtonNode[], label: string): ButtonNode {
 	const found = buttons.find((button) => button.label === label);
 	assert.ok(found, `a button labelled "${label}" exists`);
@@ -490,6 +511,195 @@ test("scenario-list: create is the one accent-filled action on the page", () => 
 	assert.ok(
 		/\bdanger\b/.test(destructive.block),
 		"the destructive confirm uses the danger token",
+	);
+});
+
+// --- the unauthenticated dispatch path ------------------------------------
+//
+// A dispatch can fail before the reducer ever runs: the session may have
+// expired. That result carries no `rejections`, so a page that only reads
+// rejections silently drops the failure and looks like it worked.
+
+/** The session-expiry notice the workspace already shows. */
+const AUTH_BANNER_COPY =
+	"Your session expired. Sign in to save further changes.";
+
+test("scenario-list: an unauthenticated dispatch raises the sign-in banner", () => {
+	assert.ok(
+		/const \[authRequired, setAuthRequired\] = useState\(false\);/.test(
+			scenarioList,
+		),
+		"scenario-list.tsx must track the unauthenticated case in state",
+	);
+	const record = functionBody(scenarioList, "recordResult");
+	assert.ok(
+		/if\s*\(\s*!result\.ok\s*\)/.test(record),
+		`the result handler must branch on a failed dispatch, got: ${record}`,
+	);
+	assert.ok(
+		/result\.reason\s*===\s*"unauthenticated"[\s\S]{0,60}setAuthRequired\(true\)/.test(
+			record,
+		),
+		`an unauthenticated result must raise the banner, got: ${record}`,
+	);
+	assert.ok(
+		/setAuthRequired\(false\)/.test(record),
+		"a later successful dispatch must clear the banner",
+	);
+	const raise = record.indexOf("setAuthRequired(true)");
+	const clear = record.indexOf("setAuthRequired(false)");
+	assert.ok(
+		raise >= 0 && clear > raise && /return;/.test(record.slice(raise, clear)),
+		`the failed branch must return before clearing the banner, got: ${record}`,
+	);
+	assert.ok(
+		/"rejections" in result/.test(record),
+		"rejections are only read when the result actually carries them",
+	);
+});
+
+test("scenario-list: the sign-in banner matches the workspace banner", () => {
+	for (const [name, source] of [
+		["scenario-list.tsx", scenarioList],
+		["sandbox-page.tsx", sandboxPage],
+	] as [string, string][]) {
+		const start = source.indexOf("{authRequired && (");
+		assert.ok(start > 0, `${name} renders a banner guarded by authRequired`);
+		const banner = source.slice(start, source.indexOf("</div>", start));
+		assert.ok(
+			banner.includes(AUTH_BANNER_COPY),
+			`${name}: the banner copy must be "${AUTH_BANNER_COPY}"`,
+		);
+		assert.ok(
+			/role="alert"/.test(banner),
+			`${name}: the banner must be an alert`,
+		);
+		assert.ok(
+			/aria-live="assertive"/.test(banner),
+			`${name}: the banner must announce assertively`,
+		);
+		assert.ok(
+			/href="\/sign-in"/.test(banner),
+			`${name}: the banner must offer a way back to sign-in`,
+		);
+		assert.ok(
+			/\bSign in\b/.test(banner),
+			`${name}: the sign-in link is labelled "Sign in"`,
+		);
+	}
+});
+
+test("scenario-list: no dispatch result is dropped, and none acts on a failure", () => {
+	const dispatches = [...scenarioList.matchAll(/await dispatchCommand\(/g)];
+	const recorded = [...scenarioList.matchAll(/recordResult\(result\)/g)];
+	assert.equal(
+		recorded.length,
+		dispatches.length,
+		"every dispatched command must pass its result to recordResult",
+	);
+
+	// Optimistic follow-up work (navigating, closing the rename form, closing
+	// the delete confirm) must never run on a failed dispatch.
+	const open = functionBody(scenarioList, "openScenario");
+	assert.ok(
+		/if\s*\(\s*!result\.ok\s*\)\s*return;/.test(open),
+		`opening a scenario must stop on a failed dispatch, got: ${open}`,
+	);
+	const navigateIndex = open.indexOf("navigate(");
+	assert.ok(navigateIndex > 0, "opening a scenario navigates to the workspace");
+	assert.ok(
+		open.slice(0, navigateIndex).includes("!result.ok"),
+		"the navigation must sit behind the failure guard",
+	);
+
+	for (const [name, effect] of [
+		["renameScenario", "setRenamingId(null)"],
+		["deleteScenario", "setConfirmDeleteId(null)"],
+	] as [string, string][]) {
+		const body = functionBody(scenarioList, name);
+		const effectIndex = body.indexOf(effect);
+		assert.ok(effectIndex > 0, `${name} clears its local UI state on success`);
+		assert.ok(
+			/result\.ok\s*&&\s*result\.rejections\.length\s*===\s*0/.test(
+				body.slice(0, effectIndex),
+			),
+			`${name} must only clear its UI state when the dispatch succeeded, got: ${body}`,
+		);
+	}
+});
+
+// --- the reset escape hatch -----------------------------------------------
+
+test("sandbox-page: the empty state still renders Controls", () => {
+	const branch = sandboxPage.indexOf("{scenario ? (");
+	assert.notEqual(branch, -1, "the page branches on an active scenario");
+	const fallbackStart = sandboxPage.indexOf(") : (", branch);
+	assert.notEqual(fallbackStart, -1, "the page has a no-scenario fallback");
+	const mainClose = sandboxPage.lastIndexOf("</main>");
+	const fallback = sandboxPage.slice(fallbackStart, mainClose);
+	assert.ok(
+		/<Controls\s+onCommandResult=\{handleCommandResult\}\s*\/>/.test(fallback),
+		`the no-scenario branch must still render Controls, got: ${fallback.replace(/\s+/g, " ").slice(0, 400)}`,
+	);
+	assert.ok(
+		/<Controls\s+onCommandResult=\{handleCommandResult\}/.test(
+			sandboxPage.slice(branch, fallbackStart),
+		),
+		"the active-scenario branch still renders Controls too",
+	);
+	assert.equal(
+		(sandboxPage.match(/<Controls\b/g) ?? []).length,
+		2,
+		"Controls renders in exactly the two page branches",
+	);
+	assert.ok(
+		/No scenario selected/.test(fallback),
+		"the empty state keeps its explanation",
+	);
+});
+
+test("sandbox-page: reset stays reachable with no active scenario", () => {
+	// Controls is the only reset path, so an empty workspace that dropped it
+	// would strand a user whose scenarios are all gone.
+	const reset = buttonByLabel(controlButtons, "Reset sandbox");
+	const disabled = attribute(reset.block, "disabled");
+	assert.equal(
+		disabled,
+		'state.status === "in_review"',
+		`reset may only be gated on an open review, got: ${disabled}`,
+	);
+	assert.equal(
+		/activeScenarioId/.test(disabled),
+		false,
+		"reset must not require an active scenario",
+	);
+	const onClick = attribute(reset.block, "onClick");
+	assert.ok(
+		/type:\s*"reset_sandbox"/.test(onClick),
+		`reset dispatches reset_sandbox, got: ${onClick}`,
+	);
+	assert.equal(
+		/if\s*\(!activeScenarioId\)\s*return;/.test(onClick),
+		false,
+		`reset must not bail out when no scenario is selected, got: ${onClick}`,
+	);
+
+	// The scenario-scoped actions keep that guard, so an empty workspace
+	// cannot dispatch them with a null id.
+	for (const label of ["Optimize scenario", "Request human review"]) {
+		const guarded = attribute(
+			buttonByLabel(controlButtons, label).block,
+			"onClick",
+		);
+		assert.ok(
+			/if\s*\(!activeScenarioId\)\s*return;/.test(guarded),
+			`"${label}" must not dispatch without an active scenario, got: ${guarded}`,
+		);
+	}
+	assert.equal(
+		controls.includes("reset_sandbox"),
+		true,
+		"controls.tsx remains the single reset path",
 	);
 });
 

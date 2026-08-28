@@ -212,6 +212,75 @@ test("contract: the overtime cap is the exported constant, not a literal", () =>
 	);
 });
 
+test("contract: the retention and scenario bounds are the exported constants", () => {
+	const types = read(join(srcRoot, "domain/types.ts"));
+	assert.ok(
+		/export const MAX_REVISIONS\s*=\s*25/.test(types),
+		"types.ts exports MAX_REVISIONS = 25",
+	);
+	assert.ok(
+		/export const MAX_SCENARIOS\s*=\s*8/.test(types),
+		"types.ts exports MAX_SCENARIOS = 8",
+	);
+
+	// Every surface that states a bound must interpolate the constant, so the
+	// UI and the agent can never drift from the reducer.
+	const bounded: [string, string][] = [
+		["routes/revisions.index.tsx", "MAX_REVISIONS"],
+		["webmcp/tools.tsx", "MAX_REVISIONS"],
+		["components/scenario-list.tsx", "MAX_SCENARIOS"],
+	];
+	for (const [file, constant] of bounded) {
+		const source = read(join(srcRoot, file));
+		assert.ok(
+			new RegExp(
+				`import\\s*\\{[^}]*\\b${constant}\\b[^}]*\\}\\s*from\\s*"[^"]*domain/types"`,
+			).test(source),
+			`src/${file} must import ${constant} from the domain types`,
+		);
+		assert.ok(
+			new RegExp(`[{$]\\{?${constant}\\}`).test(source),
+			`src/${file} must render ${constant}, not a copied number`,
+		);
+	}
+
+	const retention = [
+		["routes/revisions.index.tsx", /History keeps the newest \{MAX_REVISIONS\}/],
+		[
+			"webmcp/tools.tsx",
+			/Only the newest \$\{MAX_REVISIONS\} committed revisions are retained/,
+		],
+	] as [string, RegExp][];
+	for (const [file, pattern] of retention) {
+		assert.ok(
+			pattern.test(read(join(srcRoot, file))),
+			`src/${file} must state retention through MAX_REVISIONS (${pattern.source})`,
+		);
+	}
+
+	// No file may spell a bound out as a bare number in copy or in code.
+	const hardcoded = sites(
+		ownedFiles.filter((file) => !file.endsWith("domain/types.ts")),
+		/\b\d+\s+(?:committed\s+)?revisions?\b|\bnewest\s+\d+\b|\b\d+\s+scenarios?\b|MAX_REVISIONS\s*=|MAX_SCENARIOS\s*=/,
+	);
+	assert.deepEqual(
+		hardcoded,
+		[],
+		`a bound is hard-coded or redeclared at ${hardcoded.join(", ")}`,
+	);
+
+	// `length > 0` is an emptiness test; anything else is a smuggled bound.
+	const comparisons = sites(
+		ownedFiles.filter((file) => !file.endsWith("domain/types.ts")),
+		/(?:revisions|scenarios)\.length\s*[<>]=?\s*(?!0\b)\d+/,
+	);
+	assert.deepEqual(
+		comparisons,
+		[],
+		`a bound is compared against a literal at ${comparisons.join(", ")}`,
+	);
+});
+
 test("contract: src/webmcp exposes no approve or commit tool name", () => {
 	const files = sourceFiles("webmcp");
 	assert.ok(files.length > 0, "src/webmcp has source files");
