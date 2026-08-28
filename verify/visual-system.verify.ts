@@ -381,13 +381,15 @@ test("root: the document title is unchanged", () => {
 		"the document title must remain exactly TanStack Start Starter",
 	);
 	assert.ok(
-		root.includes('name: "color-scheme"') &&
-			root.includes('content: "light dark"'),
-		"__root.tsx must declare the light dark color-scheme meta",
-	);
-	assert.ok(
 		root.includes("appCss"),
 		"__root.tsx must keep the stylesheet link",
+	);
+	// The color-scheme meta was intentionally removed by the theme-ui task: a
+	// static `light dark` hint fights the explicit data-theme override that the
+	// toggle writes. Its absence is asserted in verify/theme-ui.verify.ts.
+	assert.ok(
+		root.includes('charSet: "utf-8"') && root.includes('name: "viewport"'),
+		"__root.tsx must keep the charset and viewport meta tags",
 	);
 });
 

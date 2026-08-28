@@ -1,5 +1,6 @@
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 
+import { THEME_INIT_SCRIPT } from "../lib/theme";
 import appCss from "../styles.css?url";
 
 export const Route = createRootRoute({
@@ -11,10 +12,6 @@ export const Route = createRootRoute({
 			{
 				name: "viewport",
 				content: "width=device-width, initial-scale=1",
-			},
-			{
-				name: "color-scheme",
-				content: "light dark",
 			},
 			{
 				title: "TanStack Start Starter",
@@ -46,9 +43,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
 	return (
-		<html lang="en">
+		<html lang="en" suppressHydrationWarning>
 			<head>
 				<HeadContent />
+				{/* biome-ignore lint/security/noDangerouslySetInnerHtml: static, non-user-derived theme bootstrap */}
+				<script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
 			</head>
 			<body>
 				{children}
