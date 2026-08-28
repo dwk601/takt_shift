@@ -5,7 +5,7 @@ interface KpiPanelProps {
 	schedule: Schedule;
 }
 
-function KpiCard({
+function KpiMetric({
 	label,
 	value,
 	suffix,
@@ -15,15 +15,10 @@ function KpiCard({
 	suffix: string;
 }) {
 	return (
-		<div className="rounded-2xl border border-emerald-900/10 bg-white/65 p-4 dark:border-white/10 dark:bg-white/10">
-			<p className="text-xs font-extrabold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-300">
-				{label}
-			</p>
-			<p className="mt-2 text-2xl font-extrabold">
-				{value}{" "}
-				<span className="text-sm font-semibold text-slate-500 dark:text-slate-300">
-					{suffix}
-				</span>
+		<div className="py-4 md:px-4 md:py-5 md:first:pl-0 md:last:pr-0">
+			<p className="text-xs text-fg-muted">{label}</p>
+			<p className="mt-2 font-mono tabular-nums text-2xl font-medium leading-none text-fg">
+				{value} <span className="text-xs text-fg-muted">{suffix}</span>
 			</p>
 		</div>
 	);
@@ -32,28 +27,27 @@ function KpiCard({
 export function KpiPanel({ schedule }: KpiPanelProps) {
 	const kpis = computeKpis(schedule);
 	return (
-		<section className="island-shell rounded-3xl p-5 sm:p-6">
+		<section className="font-sans text-fg">
 			<div className="flex items-end justify-between gap-4">
-				<div>
-					<p className="island-kicker">Current schedule</p>
-					<h2 className="display-title mt-1 text-2xl font-bold">
-						Operating KPIs
-					</h2>
-				</div>
-				<p className="text-right text-xs text-slate-500 dark:text-slate-300">
+				<h2 className="text-xl font-semibold">Operating KPIs</h2>
+				<p className="text-right text-xs text-fg-muted">
 					Integer minutes · calculated live
 				</p>
 			</div>
-			<div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-				<KpiCard label="Makespan" value={kpis.makespanMinutes} suffix="min" />
-				<KpiCard label="Overtime" value={kpis.overtimeMinutes} suffix="min" />
-				<KpiCard
+			<div className="mt-5 grid grid-cols-1 divide-y divide-line border-y border-line md:grid-cols-5 md:divide-x md:divide-y-0">
+				<KpiMetric label="Makespan" value={kpis.makespanMinutes} suffix="min" />
+				<KpiMetric label="Overtime" value={kpis.overtimeMinutes} suffix="min" />
+				<KpiMetric
 					label="Paint changes"
 					value={kpis.paintChanges}
 					suffix="changes"
 				/>
-				<KpiCard label="Late orders" value={kpis.lateOrders} suffix="orders" />
-				<KpiCard label="On time" value={kpis.onTimeOrders} suffix="orders" />
+				<KpiMetric
+					label="Late orders"
+					value={kpis.lateOrders}
+					suffix="orders"
+				/>
+				<KpiMetric label="On time" value={kpis.onTimeOrders} suffix="orders" />
 			</div>
 		</section>
 	);
