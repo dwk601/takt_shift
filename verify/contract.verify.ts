@@ -492,7 +492,7 @@ test("contract: only the reducer writes the revision number", () => {
 test("contract: the domain layer has no auth or persistence imports", () => {
 	const found = sites(
 		sourceFiles("domain"),
-		/@clerk|drizzle|better-sqlite3/,
+		/better-auth|drizzle|better-sqlite3/,
 	);
 	assert.deepEqual(found, [], `domain boundary crossed at ${found.join(", ")}`);
 });
@@ -520,28 +520,58 @@ test("contract: every server function authenticates before it touches the store"
 	for (const file of withServerFn) {
 		const source = read(file);
 		assert.ok(
-			/from "@clerk\/tanstack-react-start\/server"/.test(source),
-			`${rel(file)} must import auth() from the Clerk server entry`,
+			/import\s*\{[^}]*\bgetSessionUserId\b[^}]*\}\s*from\s*"(\.\/session|#\/server\/session|[^"]*\/server\/session)"/.test(
+				source,
+			),
+			`${rel(file)} must import getSessionUserId from src/server/session.ts`,
+		);
+		assert.equal(
+			/\bawait auth\(\)/.test(source),
+			false,
+			`${rel(file)} must resolve the user through the session helper, not a bare auth() call`,
 		);
 		const handlers = source.split(".handler(").slice(1);
 		assert.ok(handlers.length > 0, `${rel(file)} declares handlers`);
 		for (const handler of handlers) {
-			const authIndex = handler.search(/await auth\(\)/);
+			const authIndex = handler.search(/await getSessionUserId\(\)/);
 			assert.ok(
 				authIndex >= 0,
-				`${rel(file)} has a handler that never calls auth()`,
+				`${rel(file)} has a handler that never calls getSessionUserId()`,
 			);
 			const storeIndex = handler.search(/loadOrSeed|dispatchForUser|db\./);
 			assert.ok(
 				storeIndex < 0 || authIndex < storeIndex,
-				`${rel(file)} touches the store before calling auth()`,
+				`${rel(file)} touches the store before calling getSessionUserId()`,
 			);
 			assert.ok(
 				/userId/.test(handler.slice(0, authIndex + 40)),
-				`${rel(file)} must take userId from auth()`,
+				`${rel(file)} must take userId from getSessionUserId()`,
 			);
 		}
 	}
+});
+
+test("contract: the session helper is the only place a user id is derived", () => {
+	const session = read(join(srcRoot, "server/session.ts"));
+	assert.ok(
+		/export\s+(async\s+)?function\s+getSessionUserId|export\s+const\s+getSessionUserId/.test(
+			session,
+		),
+		"src/server/session.ts exports getSessionUserId",
+	);
+	assert.ok(
+		/auth\.api\.getSession\(/.test(session),
+		"the helper reads the user id from the Better Auth session",
+	);
+	const others = sourceFiles("server").filter(
+		(file) => !file.endsWith("session.ts"),
+	);
+	const found = sites(others, /auth\.api\.getSession\(/);
+	assert.deepEqual(
+		found,
+		[],
+		`session lookup outside src/server/session.ts at ${found.join(", ")}`,
+	);
 });
 
 test("contract: the server never reads a user or tenant id off the request payload", () => {
@@ -575,12 +605,21 @@ test("contract: mutating commands are validated before they reach the reducer", 
 	}
 });
 
-test("contract: the repository layer is Clerk-free and reducer-driven", () => {
+test("contract: the repository layer is auth-free and reducer-driven", () => {
 	const repo = read(join(srcRoot, "server/sandbox-repo.ts"));
 	assert.equal(
-		/@clerk/.test(repo),
+		/better-auth/.test(repo),
 		false,
-		"the repository must take a plain userId, not a Clerk session",
+		"the repository must take a plain userId, not a session or auth instance",
+	);
+	assert.equal(
+		/getSessionUserId|\.\/session"/.test(repo),
+		false,
+		"the repository must be handed a userId, never resolve one itself",
+	);
+	assert.ok(
+		/userId:\s*string/.test(repo),
+		"the repository takes a plain userId: string",
 	);
 	assert.ok(repo.includes("reducer("), "the repository calls the reducer");
 	assert.ok(
@@ -629,7 +668,7 @@ test("contract: the client store caches the server snapshot instead of reducing 
 	);
 });
 
-test("contract: one sandbox row is keyed by the Clerk user id", () => {
+test("contract: one sandbox row is keyed by the session user id", () => {
 	const schema = read(join(srcRoot, "db/schema.ts"));
 	assert.ok(
 		/text\("user_id"\)\.primaryKey\(\)/.test(schema),

@@ -41,10 +41,11 @@ function dependencies(): Record<string, string> {
 	};
 }
 
-test("restore: required Clerk, SQLite, Drizzle, and server dependencies are present", () => {
+test("restore: required Better Auth, SQLite, Drizzle, and server dependencies are present", () => {
 	const deps = dependencies();
 	for (const dependency of [
-		"@clerk/tanstack-react-start",
+		"better-auth",
+		"@better-auth/drizzle-adapter",
 		"drizzle-orm",
 		"better-sqlite3",
 		"srvx",
@@ -54,13 +55,98 @@ test("restore: required Clerk, SQLite, Drizzle, and server dependencies are pres
 	]) {
 		assert.equal(typeof deps[dependency], "string", `${dependency} is installed`);
 	}
+	const removed = Object.keys(deps).filter((name) =>
+		name.startsWith(`@${"clerk"}/`),
+	);
+	assert.deepEqual(removed, [], "the hosted-auth packages must be uninstalled");
 });
 
-test("restore: Start keeps Clerk middleware and CSRF protection", () => {
+test("restore: Start keeps CSRF protection and no hosted-auth middleware", () => {
 	const source = read("src/start.ts");
-	assert.match(source, /clerkMiddleware/);
 	assert.match(source, /createCsrfMiddleware/);
 	assert.match(source, /handlerType\s*===\s*["']serverFn["']/);
+	assert.equal(
+		new RegExp(`${"clerk"}Middleware`).test(source),
+		false,
+		"src/start.ts must not register the removed hosted-auth middleware",
+	);
+});
+
+test("restore: the Better Auth server instance wires email, drizzle, and Start cookies", () => {
+	const source = read("src/server/auth.ts");
+	assert.match(source, /betterAuth\(/, "src/server/auth.ts calls betterAuth()");
+	assert.match(
+		source,
+		/emailAndPassword:\s*\{[^}]*enabled:\s*true/,
+		"email and password sign-in is enabled",
+	);
+	assert.match(
+		source,
+		/drizzleAdapter\(/,
+		"the drizzle adapter backs Better Auth",
+	);
+	assert.match(
+		source,
+		/provider:\s*"sqlite"/,
+		"the adapter targets the sqlite provider",
+	);
+	assert.match(
+		source,
+		/schema:\s*\w+/,
+		"the adapter is handed the auth schema",
+	);
+	const pluginsMatch = source.match(/plugins:\s*\[([\s\S]*?)\]/);
+	assert.ok(pluginsMatch, "betterAuth declares a plugins array");
+	const plugins = pluginsMatch[1]
+		.split(",")
+		.map((entry) => entry.trim())
+		.filter((entry) => entry.length > 0);
+	assert.ok(
+		/^tanstackStartCookies\(/.test(plugins[plugins.length - 1] ?? ""),
+		`tanstackStartCookies() must be the last plugin, found [${plugins.join(", ")}]`,
+	);
+});
+
+test("restore: the auth schema is a drizzle module included in drizzle.config.ts", () => {
+	assert.equal(
+		existsSync(join(repoRoot, "src/db/auth-schema.ts")),
+		true,
+		"src/db/auth-schema.ts must exist",
+	);
+	const schema = read("src/db/auth-schema.ts");
+	for (const table of ["user", "session", "account", "verification"]) {
+		assert.ok(
+			new RegExp(`sqliteTable\\(\\s*"${table}"`).test(schema),
+			`the auth schema declares the ${table} table`,
+		);
+	}
+	assert.match(
+		read("drizzle.config.ts"),
+		/auth-schema/,
+		"drizzle.config.ts must include src/db/auth-schema.ts so migrations cover auth",
+	);
+});
+
+test("restore: the Better Auth handler is mounted at /api/auth/$", () => {
+	assert.equal(
+		existsSync(join(repoRoot, "src/routes/api/auth/$.ts")),
+		true,
+		"src/routes/api/auth/$.ts must exist",
+	);
+	const route = read("src/routes/api/auth/$.ts");
+	assert.match(route, /createFileRoute\("\/api\/auth\/\$"\)/);
+	assert.match(route, /auth\.handler\(/, "the route delegates to auth.handler");
+	for (const method of ["GET", "POST"]) {
+		assert.ok(
+			new RegExp(`\\b${method}\\s*:`).test(route),
+			`the handler serves ${method}`,
+		);
+	}
+	const routeTree = read("src/routeTree.gen.ts");
+	assert.ok(
+		routeTree.includes("'/api/auth/$'") || routeTree.includes('"/api/auth/$"'),
+		"routeTree.gen.ts must register /api/auth/$ (run npm run generate-routes)",
+	);
 });
 
 test("restore: Drizzle config, database scripts, and production listener are present", () => {
@@ -83,44 +169,73 @@ function clientModules(): string[] {
 	);
 }
 
-test("restore: the Clerk secret is absent from client modules", () => {
-	const offenders = clientModules().filter((file) =>
-		readFileSync(file, "utf8").includes("CLERK_SECRET_KEY"),
+test("restore: no auth secret or VITE_-prefixed auth variable reaches client modules", () => {
+	const forbidden = [
+		"BETTER_AUTH_SECRET",
+		"VITE_BETTER_AUTH",
+		`${"CLERK"}_SECRET_KEY`,
+	];
+	const offenders: string[] = [];
+	for (const file of clientModules()) {
+		const source = readFileSync(file, "utf8");
+		for (const key of forbidden) {
+			if (source.includes(key)) {
+				offenders.push(`${relative(repoRoot, file)} (${key})`);
+			}
+		}
+	}
+	assert.deepEqual(
+		offenders,
+		[],
+		"auth secrets must never be referenced by client modules",
+	);
+	const viteAuth = sourceFiles().filter((file) =>
+		/VITE_BETTER_AUTH/.test(readFileSync(file, "utf8")),
 	);
 	assert.deepEqual(
-		offenders.map((file) => relative(repoRoot, file)),
+		viteAuth.map((file) => relative(repoRoot, file)),
 		[],
-		"CLERK_SECRET_KEY must not be referenced by client modules",
+		"Better Auth configuration must not be exposed through a VITE_ variable",
+	);
+	assert.equal(
+		/VITE_BETTER_AUTH/.test(read(".env.example")),
+		false,
+		".env.example must not document a VITE_-prefixed Better Auth variable",
 	);
 });
 
-test("restore: only the publishable key reaches the browser bundle", () => {
-	const provider = read("src/integrations/clerk/provider.tsx");
-	assert.match(provider, /ClerkProvider/);
-	assert.match(provider, /VITE_CLERK_PUBLISHABLE_KEY/);
-	assert.ok(
-		read("src/routes/__root.tsx").includes("ClerkProvider"),
-		"the document shell mounts the Clerk provider",
+test("restore: the browser talks to Better Auth through the auth client only", () => {
+	const client = read("src/lib/auth-client.ts");
+	assert.match(client, /createAuthClient\(/);
+	assert.equal(
+		/betterAuth\(|better-auth\/tanstack-start|BETTER_AUTH_SECRET/.test(client),
+		false,
+		"the browser client must not import the server instance or its secret",
 	);
-	const header = read("src/integrations/clerk/header-user.tsx");
-	assert.match(header, /Show when="signed-in"/);
-	assert.match(header, /Show when="signed-out"/);
+	const header = read("src/integrations/auth/header-user.tsx");
+	assert.match(header, /authClient/);
+	assert.match(header, /useSession\(/, "the header derives state from a session");
+	assert.match(header, /signOut\(/, "a signed-in user can sign out");
+	assert.ok(
+		read("src/routes/__root.tsx").includes("HeaderUser"),
+		"the document shell mounts the auth header",
+	);
 	const envExample = read(".env.example");
 	for (const key of [
-		"VITE_CLERK_PUBLISHABLE_KEY",
-		"CLERK_SECRET_KEY",
+		"BETTER_AUTH_SECRET",
+		"BETTER_AUTH_URL",
 		"DATABASE_URL",
 	]) {
 		assert.ok(envExample.includes(key), `.env.example documents ${key}`);
 	}
 });
 
-test("restore: sign-in is a Clerk catch-all route, not a single path", () => {
+test("restore: sign-in is a catch-all route rendering our own form", () => {
 	const splatRoute = join(repoRoot, "src/routes/sign-in.$.tsx");
 	assert.equal(
 		existsSync(splatRoute),
 		true,
-		"src/routes/sign-in.$.tsx must exist so Clerk can own its sub-paths",
+		"src/routes/sign-in.$.tsx must exist so sub-paths stay owned by one route",
 	);
 	assert.equal(
 		existsSync(join(repoRoot, "src/routes/sign-in.tsx")),
@@ -130,9 +245,47 @@ test("restore: sign-in is a Clerk catch-all route, not a single path", () => {
 
 	const source = read("src/routes/sign-in.$.tsx");
 	assert.match(source, /createFileRoute\("\/sign-in\/\$"\)/);
-	assert.match(source, /<SignIn\b/, "the route renders Clerk's <SignIn />");
-	assert.match(source, /routing="path"/);
-	assert.match(source, /path="\/sign-in"/);
+	assert.match(source, /<form\b/, "the route renders our own form");
+	assert.match(source, /authClient\./, "the form calls the Better Auth client");
+	assert.match(
+		source,
+		/authClient\.signIn\.email\(/,
+		"the form signs in with email and password",
+	);
+	assert.match(source, /type="password"/, "the form takes a password");
+});
+
+test("restore: no hosted-auth references survive anywhere in the repository", () => {
+	const needles = [
+		`@${"clerk"}`,
+		`${"clerk"}Middleware`,
+		`${"CLERK"}_`,
+		`VITE_${"CLERK"}_`,
+	];
+	const scanned = [
+		...sourceFiles().map((file) => relative(repoRoot, file)),
+		...walk(join(repoRoot, "verify")).map((file) => relative(repoRoot, file)),
+		"package.json",
+		"Dockerfile",
+		"README.md",
+		".env.example",
+	];
+	const offenders: string[] = [];
+	for (const path of scanned) {
+		const source = read(path);
+		source.split("\n").forEach((line, index) => {
+			for (const needle of needles) {
+				if (line.includes(needle)) {
+					offenders.push(`${path}:${index + 1} (${needle})`);
+				}
+			}
+		});
+	}
+	assert.deepEqual(
+		offenders,
+		[],
+		`hosted-auth references remain at ${offenders.join(", ")}`,
+	);
 });
 
 test("restore: the generated route tree contains the sign-in splat route", () => {

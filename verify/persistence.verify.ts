@@ -1,8 +1,9 @@
 /**
  * Server-side persistence checks against a throwaway SQLite file.
  *
- * Clerk is never involved: the repository under test takes a plain `userId`
- * string, exactly as the server function passes it after calling `auth()`.
+ * Better Auth is never involved: the repository under test takes a plain
+ * `userId` string, exactly as the server function passes it after calling
+ * `getSessionUserId()`.
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";

@@ -5,8 +5,8 @@
  *
  * Builds the app, boots `node server.mjs` against a throwaway SQLite directory,
  * and checks the document and a hashed asset. Requires a working native
- * better-sqlite3 build; dummy Clerk keys are enough because the checked routes
- * are served before any session lookup.
+ * better-sqlite3 build; dev-only Better Auth values are enough because the
+ * checked routes are served before any session lookup.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -22,10 +22,9 @@ const port = 41739;
 const baseUrl = `http://127.0.0.1:${port}`;
 
 const dummyEnv = {
-	VITE_CLERK_PUBLISHABLE_KEY:
-		process.env.VITE_CLERK_PUBLISHABLE_KEY ??
-		"pk_test_ZGVjaWRlZC1raXR0ZW4tOTkuY2xlcmsuYWNjb3VudHMuZGV2JA",
-	CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY ?? "sk_test_smoke_dummy_key",
+	BETTER_AUTH_SECRET:
+		process.env.BETTER_AUTH_SECRET ?? "smoke-only-development-secret",
+	BETTER_AUTH_URL: process.env.BETTER_AUTH_URL ?? baseUrl,
 };
 
 function runCommand(
@@ -89,7 +88,7 @@ const server = spawn("node", ["server.mjs"], {
 try {
 	await waitForPort(30_000);
 
-	test("smoke: GET / returns 200 HTML, or a Clerk redirect when auth runs first", async () => {
+	test("smoke: GET / returns 200 HTML, or an auth redirect when auth runs first", async () => {
 		const response = await fetch(`${baseUrl}/`, { redirect: "manual" });
 		if (response.status === 200) {
 			assert.match(

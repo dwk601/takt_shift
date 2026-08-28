@@ -20,8 +20,8 @@ and spawns the production listener against a temporary SQLite directory.
 | `engine.verify.ts` | placement, optimizer determinism/idempotence, bounds, protected lock |
 | `diff.verify.ts` | stable KPI keys, deltas, protected order changes |
 | `reducer.verify.ts` | status matrix, revision increment, reset, optimizer signals, async cache store |
-| `contract.verify.ts` | approve sites, tool names, `INVALID_INPUT`, reset/inert gating, purity boundaries, `auth()` before store access, Clerk-free repository |
-| `scaffold.test.ts` | Clerk/SQLite/Drizzle wiring, scripts, migrations, listener, Docker and npm-only checks |
+| `contract.verify.ts` | approve sites, tool names, `INVALID_INPUT`, reset/inert gating, purity boundaries, `getSessionUserId()` before store access, auth-free repository |
+| `scaffold.test.ts` | Better Auth/SQLite/Drizzle wiring, scripts, migrations, listener, Docker and npm-only checks |
 | `persistence.verify.ts` | temp-db seed-once, per-user isolation, rejected commands write nothing, pre-reducer validation, reset round-trip, revision durability |
 | `format.verify.ts` | Biome configuration and full-repository formatting checks |
 | `typecheck.verify.ts` | `tsc --noEmit` with no exemptions |
@@ -35,5 +35,5 @@ and spawns the production listener against a temporary SQLite directory.
 | `smoke.verify.ts` | standalone: `npm run build`, `node server.mjs`, `GET /` and a hashed `/assets/*` |
 
 `persistence.verify.ts` points `DATABASE_URL` at a temporary directory, applies
-the committed `drizzle/` migrations, and exercises the Clerk-free repository
-(`src/server/sandbox-repo.ts`); it never calls `auth()`.
+the committed `drizzle/` migrations, and exercises the auth-free repository
+(`src/server/sandbox-repo.ts`); it never calls `getSessionUserId()`.
