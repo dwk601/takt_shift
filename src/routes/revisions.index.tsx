@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { computeKpis } from "../domain/kpi";
+import { MAX_REVISIONS } from "../domain/types";
 import { loadSandbox } from "../server/sandbox";
 
 export const Route = createFileRoute("/revisions/")({
@@ -100,7 +101,7 @@ function Revisions() {
 					})}
 				</ul>
 				<p className="mt-4 text-xs text-fg-muted">
-					History keeps the newest 25 committed revisions.
+					History keeps the newest {MAX_REVISIONS} committed revisions.
 				</p>
 			</section>
 		</main>

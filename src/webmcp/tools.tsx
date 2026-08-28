@@ -5,6 +5,7 @@ import { factoryFixture } from "../domain/fixture";
 import { computeKpis } from "../domain/kpi";
 import { activeScenario, asScenario, isStale } from "../domain/selectors";
 import {
+	MAX_REVISIONS,
 	MAX_SCENARIOS,
 	type SandboxState,
 	type Scenario,
@@ -262,7 +263,7 @@ function AuthenticatedReadTools() {
 							current: revision.number === state.revision,
 							kpis: computeKpis(revision.schedule),
 						})),
-					retention: "Only the newest 25 committed revisions are retained.",
+					retention: `Only the newest ${MAX_REVISIONS} committed revisions are retained.`,
 				});
 			},
 		},

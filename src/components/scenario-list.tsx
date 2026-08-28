@@ -31,11 +31,17 @@ export function ScenarioList() {
 	const [renameLabel, setRenameLabel] = useState("");
 	const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 	const [lastRejections, setLastRejections] = useState<Violation[]>([]);
+	const [authRequired, setAuthRequired] = useState(false);
 	const inReview = state.status === "in_review";
 	const atLimit = state.scenarios.length >= MAX_SCENARIOS;
 
 	function recordResult(result: ScenarioDispatchResult): void {
 		setLastRejections("rejections" in result ? result.rejections : []);
+		if (!result.ok) {
+			if (result.reason === "unauthenticated") setAuthRequired(true);
+			return;
+		}
+		setAuthRequired(false);
 	}
 
 	async function createScenario(event: React.FormEvent<HTMLFormElement>) {
@@ -54,7 +60,8 @@ export function ScenarioList() {
 			scenarioId: id,
 		});
 		recordResult(result);
-		if (result.ok && result.rejections.length === 0) {
+		if (!result.ok) return;
+		if (result.rejections.length === 0) {
 			await navigate({ to: "/" });
 		}
 	}
@@ -101,6 +108,22 @@ export function ScenarioList() {
 					edit it.
 				</p>
 			</header>
+
+			{authRequired && (
+				<div
+					aria-live="assertive"
+					className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-fg"
+					role="alert"
+				>
+					<span>Your session expired. Sign in to save further changes.</span>
+					<a
+						className="rounded border border-line bg-surface px-3 py-2 font-semibold text-fg hover:bg-surface-raised focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+						href="/sign-in"
+					>
+						Sign in
+					</a>
+				</div>
+			)}
 
 			<div className="mt-8 space-y-8">
 				{inReview && (

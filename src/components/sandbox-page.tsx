@@ -192,23 +192,26 @@ export function SandboxPage() {
 						<ComparisonView scenario={scenario} baseline={state.committed} />
 					</div>
 				) : (
-					<section className="border-t border-line pt-8">
-						<div className="rounded border border-line bg-surface p-6 sm:p-8">
-							<h2 className="text-xl font-semibold text-fg">
-								No scenario selected
-							</h2>
-							<p className="mt-2 max-w-xl text-sm leading-6 text-fg-muted">
-								Choose a draft from the scenario workspace to inspect and edit
-								its schedule.
-							</p>
-							<Link
-								className="mt-5 inline-flex rounded border border-line bg-surface-raised px-4 py-2.5 text-sm font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
-								to="/scenarios"
-							>
-								Open scenarios
-							</Link>
-						</div>
-					</section>
+					<>
+						<section className="border-t border-line pt-8">
+							<div className="rounded border border-line bg-surface p-6 sm:p-8">
+								<h2 className="text-xl font-semibold text-fg">
+									No scenario selected
+								</h2>
+								<p className="mt-2 max-w-xl text-sm leading-6 text-fg-muted">
+									Choose a draft from the scenario workspace to inspect and edit
+									its schedule.
+								</p>
+								<Link
+									className="mt-5 inline-flex rounded border border-line bg-surface-raised px-4 py-2.5 text-sm font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
+									to="/scenarios"
+								>
+									Open scenarios
+								</Link>
+							</div>
+						</section>
+						<Controls onCommandResult={handleCommandResult} />
+					</>
 				)}
 			</main>
 			<ApprovalDialog onCommandResult={handleCommandResult} />
