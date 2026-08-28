@@ -153,7 +153,7 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 					<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
 						Order
 						<select
-							className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-fg normal-case tracking-normal outline-none ui-transition focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
+							className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-fg normal-case tracking-normal outline-hidden ui-transition focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
 							disabled={!canEdit}
 							value={selectedOrderId}
 							onChange={(event) => setSelectedOrderId(event.target.value)}
@@ -169,7 +169,7 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 					<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
 						Target machine
 						<select
-							className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-fg normal-case tracking-normal outline-none ui-transition focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
+							className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-fg normal-case tracking-normal outline-hidden ui-transition focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
 							disabled={!canEdit}
 							value={targetMachineId}
 							onChange={(event) => {
@@ -187,7 +187,7 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 					<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
 						Before order
 						<select
-							className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-fg normal-case tracking-normal outline-none ui-transition focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
+							className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-fg normal-case tracking-normal outline-hidden ui-transition focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
 							disabled={!canEdit}
 							value={beforeOrderId}
 							onChange={(event) => setBeforeOrderId(event.target.value)}
@@ -203,7 +203,7 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 						</select>
 					</label>
 					<button
-						className="rounded border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-fg ui-transition hover:bg-surface-raised active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
+						className="rounded border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-fg ui-transition hover:bg-surface-raised active:translate-y-px focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
 						disabled={!canEdit || selectedOrder?.protected}
 						type="submit"
 					>

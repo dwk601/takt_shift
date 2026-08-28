@@ -59,6 +59,20 @@ function classLists(source: string): string[] {
 	);
 }
 
+/** `className` values of every `<select>` / `<button>` opening tag. */
+function focusableClassLists(source: string): { tag: string; list: string }[] {
+	const found: { tag: string; list: string }[] = [];
+	for (const match of source.matchAll(/<(select|button)\b([^>]*)>/g)) {
+		const className = match[2].match(/className="([^"]*)"/);
+		assert.ok(className, `<${match[1]}> without a className: ${match[0]}`);
+		found.push({
+			tag: match[1],
+			list: className[1].replace(/\s+/g, " ").trim(),
+		});
+	}
+	return found;
+}
+
 /** The lines within `radius` of the first line matching `pattern`. */
 function windowAround(source: string, pattern: RegExp, radius: number): string {
 	const lines = source.split("\n");
@@ -296,6 +310,31 @@ test("board: the sequence index is a mono numeral, never a filled circle", () =>
 		false,
 		`${boardPath}: the sequence numeral must not be a filled badge:\n${index}`,
 	);
+});
+
+test("board: focusable controls use outline-hidden, never outline-none", () => {
+	assertAbsent(
+		boardPath,
+		board,
+		/outline-none/,
+		"Tailwind v4 removes the outline-none utility; use outline-hidden",
+	);
+	const controls = focusableClassLists(board);
+	assert.ok(
+		controls.length >= 4,
+		`${boardPath}: expected the three move selects and the submit button, found ${controls.length}`,
+	);
+	for (const { tag, list } of controls) {
+		assert.ok(
+			/(?:^|\s|:)outline-hidden(?:\s|$)/.test(list),
+			`${boardPath}: <${tag}> must suppress the native outline with outline-hidden: "${list}"`,
+		);
+		assert.ok(
+			/focus-visible:ring-2/.test(list) &&
+				/focus-visible:ring-accent/.test(list),
+			`${boardPath}: <${tag}> must keep a visible accent focus ring: "${list}"`,
+		);
+	}
 });
 
 test("board: slop vocabulary is gone", () => {
