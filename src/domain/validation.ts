@@ -31,6 +31,12 @@ export type ProtectedPlacementReference =
 	| Schedule
 	| readonly ProtectedPlacementSnapshot[];
 
+function isProtectedPlacementSnapshotList(
+	value: ProtectedPlacementReference,
+): value is readonly ProtectedPlacementSnapshot[] {
+	return Array.isArray(value);
+}
+
 function compareStrings(left: string, right: string): number {
 	if (left < right) return -1;
 	if (left > right) return 1;
@@ -127,7 +133,9 @@ export function getProtectedPlacementSnapshot(
 export function createFixtureValidationContext(
 	protectedReference: ProtectedPlacementReference = baselineSchedule,
 ): ScheduleValidationContext {
-	const protectedPlacements = Array.isArray(protectedReference)
+	const protectedPlacements = isProtectedPlacementSnapshotList(
+		protectedReference,
+	)
 		? protectedReference
 		: getProtectedPlacementSnapshot(protectedReference, FACTORY_FIXTURE.orders);
 	return {
