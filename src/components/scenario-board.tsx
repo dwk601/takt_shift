@@ -1,3 +1,4 @@
+import { Lock } from "lucide-react";
 import { useState } from "react";
 import { factoryFixture } from "../domain/fixture";
 import type { SandboxState } from "../domain/types";
@@ -48,20 +49,19 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 	}
 
 	return (
-		<section className="island-shell rounded-3xl p-5 sm:p-6">
+		<section className="border-t border-line pt-6">
 			<div className="flex flex-wrap items-end justify-between gap-4">
 				<div>
-					<p className="island-kicker">Scenario board</p>
-					<h2 className="display-title mt-1 text-2xl font-bold">
+					<h2 className="text-xl font-semibold tracking-tight text-fg">
 						Line-by-line sequence
 					</h2>
 				</div>
-				<span className="rounded-full bg-teal-100/80 px-3 py-1.5 text-xs font-extrabold uppercase tracking-[0.12em] text-teal-950 dark:bg-teal-300/20 dark:text-teal-100">
+				<span className="rounded-sm border border-line bg-surface-raised px-2 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-fg-muted">
 					{state.status.replace("_", " ")}
 				</span>
 			</div>
 
-			<div className="mt-5 grid gap-4 lg:grid-cols-3">
+			<div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-3">
 				{factoryFixture.machines.map((machine) => {
 					const sequence = schedule.placements
 						.filter((placement) => placement.machineId === machine.id)
@@ -69,72 +69,91 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 						.sort(comparePlacements);
 					return (
 						<div
-							className="overflow-hidden rounded-2xl border border-emerald-900/10 bg-white/55 dark:border-white/10 dark:bg-white/5"
+							className="overflow-hidden border border-line rounded bg-surface"
 							key={machine.id}
 						>
-							<div className="flex items-center justify-between border-b border-emerald-900/10 bg-emerald-50/75 px-4 py-3 dark:border-white/10 dark:bg-emerald-950/35">
+							<div className="flex items-center justify-between border-b border-line bg-surface-raised px-4 py-3">
 								<div>
-									<p className="font-extrabold">{machine.name}</p>
-									<p className="text-xs text-slate-500 dark:text-slate-300">
+									<p className="font-semibold text-fg">{machine.name}</p>
+									<p className="font-mono text-xs tabular-nums text-fg-muted">
 										{machine.id}
 									</p>
 								</div>
-								<p className="text-xs font-bold text-slate-500 dark:text-slate-300">
-									{sequence.length} orders
+								<p className="text-xs text-fg-muted">
+									<span className="font-mono tabular-nums">
+										{sequence.length}
+									</span>{" "}
+									orders
 								</p>
 							</div>
-							<ol className="divide-y divide-emerald-900/10 dark:divide-white/10">
-								{sequence.map((placement, index) => {
-									const order = factoryFixture.orders.find(
-										(candidate) => candidate.id === placement.orderId,
-									);
-									return (
-										<li
-											className="flex gap-3 px-4 py-3"
-											key={placement.orderId}
-										>
-											<span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-extrabold text-slate-600 dark:bg-white/10 dark:text-slate-200">
-												{index + 1}
-											</span>
-											<div className="min-w-0 flex-1">
-												<div className="flex flex-wrap items-center gap-2">
-													<p className="font-extrabold">{placement.orderId}</p>
-													{order?.protected && (
-														<span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.08em] text-amber-950 dark:bg-amber-300/20 dark:text-amber-100">
-															Locked
-														</span>
-													)}
+							{sequence.length > 0 ? (
+								<ol>
+									{sequence.map((placement, index) => {
+										const order = factoryFixture.orders.find(
+											(candidate) => candidate.id === placement.orderId,
+										);
+										return (
+											<li
+												className="flex gap-3 border-b border-line px-4 py-3 last:border-b-0"
+												key={placement.orderId}
+											>
+												<span className="w-5 shrink-0 pt-0.5 text-right font-mono text-xs tabular-nums text-fg-muted">
+													{index + 1}
+												</span>
+												<div className="min-w-0 flex-1">
+													<div className="flex flex-wrap items-center gap-2">
+														<p className="font-mono font-semibold tabular-nums text-fg">
+															{placement.orderId}
+														</p>
+														{order?.protected && (
+															<span className="inline-flex items-center gap-1 rounded-sm border border-warn/40 bg-warn/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-warn">
+																<Lock
+																	aria-hidden="true"
+																	size={12}
+																	strokeWidth={1.5}
+																/>
+																Locked
+															</span>
+														)}
+													</div>
+													<p className="mt-1 text-xs capitalize text-fg-muted">
+														{order?.color ?? "unknown"} ·{" "}
+														<span className="font-mono tabular-nums">
+															{placement.startMinute}-{placement.endMinute}
+														</span>{" "}
+														min
+													</p>
 												</div>
-												<p className="mt-1 text-xs capitalize text-slate-500 dark:text-slate-300">
-													{order?.color ?? "unknown"} · {placement.startMinute}–
-													{placement.endMinute} min
-												</p>
-											</div>
-										</li>
-									);
-								})}
-							</ol>
+											</li>
+										);
+									})}
+								</ol>
+							) : (
+								<p className="px-4 py-4 text-sm text-fg-muted">
+									No orders on this line
+								</p>
+							)}
 						</div>
 					);
 				})}
 			</div>
 
 			<form
-				className="mt-5 rounded-2xl border border-teal-900/10 bg-teal-50/65 p-4 dark:border-white/10 dark:bg-teal-950/25"
+				className="mt-5 border-t border-line pt-5"
 				onSubmit={moveSelectedOrder}
 			>
 				<div>
-					<p className="text-sm font-extrabold">Manual move</p>
-					<p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+					<p className="text-sm font-semibold text-fg">Manual move</p>
+					<p className="mt-1 text-xs leading-5 text-fg-muted">
 						Move by stable order and machine ids. Choose append or a sequence
 						anchor; protected orders remain locked.
 					</p>
 				</div>
-				<div className="mt-3 grid gap-3 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end">
-					<label className="text-xs font-bold uppercase tracking-[0.08em] text-slate-600 dark:text-slate-300">
+				<div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end">
+					<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
 						Order
 						<select
-							className="mt-1 block w-full rounded-xl border border-teal-900/15 bg-white/80 px-3 py-2 text-sm font-semibold normal-case tracking-normal dark:border-white/15 dark:bg-white/10"
+							className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-fg normal-case tracking-normal outline-none ui-transition focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
 							disabled={!canEdit}
 							value={selectedOrderId}
 							onChange={(event) => setSelectedOrderId(event.target.value)}
@@ -147,10 +166,10 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 							))}
 						</select>
 					</label>
-					<label className="text-xs font-bold uppercase tracking-[0.08em] text-slate-600 dark:text-slate-300">
+					<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
 						Target machine
 						<select
-							className="mt-1 block w-full rounded-xl border border-teal-900/15 bg-white/80 px-3 py-2 text-sm font-semibold normal-case tracking-normal dark:border-white/15 dark:bg-white/10"
+							className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-fg normal-case tracking-normal outline-none ui-transition focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
 							disabled={!canEdit}
 							value={targetMachineId}
 							onChange={(event) => {
@@ -165,10 +184,10 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 							))}
 						</select>
 					</label>
-					<label className="text-xs font-bold uppercase tracking-[0.08em] text-slate-600 dark:text-slate-300">
+					<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
 						Before order
 						<select
-							className="mt-1 block w-full rounded-xl border border-teal-900/15 bg-white/80 px-3 py-2 text-sm font-semibold normal-case tracking-normal dark:border-white/15 dark:bg-white/10"
+							className="mt-1 block w-full rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-fg normal-case tracking-normal outline-none ui-transition focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
 							disabled={!canEdit}
 							value={beforeOrderId}
 							onChange={(event) => setBeforeOrderId(event.target.value)}
@@ -184,7 +203,7 @@ export function ScenarioBoard({ state, onCommandResult }: ScenarioBoardProps) {
 						</select>
 					</label>
 					<button
-						className="rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-teal-500 dark:text-slate-950 dark:hover:bg-teal-400"
+						className="rounded border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-fg ui-transition hover:bg-surface-raised active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
 						disabled={!canEdit || selectedOrder?.protected}
 						type="submit"
 					>
