@@ -16,8 +16,16 @@ export function ThemeToggle() {
 			}}
 			type="button"
 		>
-			<Sun aria-hidden="true" className="theme-icon-light" />
-			<Moon aria-hidden="true" className="theme-icon-dark" />
+			<Sun
+				aria-hidden="true"
+				className="theme-icon-light size-4"
+				strokeWidth={1.5}
+			/>
+			<Moon
+				aria-hidden="true"
+				className="theme-icon-dark size-4"
+				strokeWidth={1.5}
+			/>
 		</button>
 	);
 }

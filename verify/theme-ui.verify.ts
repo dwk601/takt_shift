@@ -673,15 +673,36 @@ test("toggle: both lucide icons are decorative and class-tagged", () => {
 		const start = source.indexOf(`<${icon}`);
 		assert.ok(start >= 0, `the toggle must render <${icon} />`);
 		const tag = source.slice(start, source.indexOf("/>", start) + 2);
+		const classAttr = tag.match(/className="([^"]*)"/);
+		assert.ok(classAttr, `<${icon} /> must carry a static className string`);
+		const classes = classAttr[1].split(/\s+/).filter(Boolean);
 		assert.ok(
-			tag.includes(`className="${className}"`),
-			`<${icon} /> must carry className="${className}" so CSS picks the visible one`,
+			classes.includes(className),
+			`<${icon} /> must carry ${className} so CSS picks the visible one, got: ${classAttr[1]}`,
+		);
+		assert.ok(
+			classes.includes("size-4"),
+			`<${icon} /> must be sized size-4 to match the app icon convention, got: ${classAttr[1]}`,
+		);
+		assert.ok(
+			/strokeWidth=\{1\.5\}/.test(tag),
+			`<${icon} /> must set strokeWidth={1.5} to match the app icon convention`,
 		);
 		assert.ok(
 			/aria-hidden=(?:"true"|\{true\})/.test(tag),
 			`<${icon} /> must be aria-hidden; the button already has the label`,
 		);
 	}
+	assert.equal(
+		[...source.matchAll(/strokeWidth=\{1\.5\}/g)].length,
+		2,
+		"both icons - and only the icons - carry strokeWidth={1.5}",
+	);
+	assert.equal(
+		[...source.matchAll(/(?:^|\s)size-4(?:\s|"|$)/g)].length,
+		2,
+		"both icons - and only the icons - carry size-4",
+	);
 });
 
 test("toggle: onClick flips through readCurrentTheme + applyTheme", () => {
