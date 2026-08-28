@@ -14,5 +14,9 @@ await import("./reducer.verify");
 await import("./contract.verify");
 await import("./format.verify");
 await import("./typecheck.verify");
+await import("./visual-system.verify");
+await import("./visual-factory.verify");
+await import("./visual-actions.verify");
+await import("./visual-metrics.verify");
 
 summary();

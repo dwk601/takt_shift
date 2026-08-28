@@ -21,6 +21,10 @@ npx tsx verify/engine.verify.ts  # one suite
 | `format.verify.ts` | `scripts.check === "biome check"`, full-repo `biome check`, `npm run check` |
 | `typecheck.verify.ts` | `tsc --noEmit` with no exemptions |
 | `scaffold.test.ts` | scaffold cleanup: no clerk/drizzle/sqlite/dotenv/devtools, npm-only lockfile |
+| `visual-system.verify.ts` | tokens, Geist Path A, dialog sibling of inert main, sandbox shell |
+| `visual-factory.verify.ts` | factory inspector table/hairlines, scenario board empty lines |
+| `visual-actions.verify.ts` | status-aware controls, violation notice, approval dialog gate |
+| `visual-metrics.verify.ts` | KPI hairline row, comparison polarity map, domain untouched |
 
 `harness.ts` is a ~50-line collector (`test` / `run` / `summary`); `support.ts`
 holds fixture-derived builders.
