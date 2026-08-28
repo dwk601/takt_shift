@@ -8,7 +8,7 @@ import { validateCommand } from "./validate-command";
 export const loadSandbox = createServerFn({ method: "GET" }).handler(
 	async () => {
 		const { userId } = await auth();
-		if (!userId) throw redirect({ to: "/sign-in" });
+		if (!userId) throw redirect({ href: "/sign-in" });
 		return loadOrSeed(userId);
 	},
 );

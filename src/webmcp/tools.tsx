@@ -139,7 +139,7 @@ function AlwaysTools() {
 	useWebMCP({
 		name: "list_factory",
 		description:
-			"Read the static synthetic factory and its committed fixture. Protected orders cannot move; total overtime is capped at 360 minutes.",
+			"Read the static synthetic factory catalog. Protected orders cannot move; total overtime is capped at 360 minutes.",
 		inputSchema: emptyInputSchema,
 		execute: () =>
 			serialize({
@@ -148,8 +148,6 @@ function AlwaysTools() {
 					orders: factoryFixture.orders,
 					calendar: factoryFixture.calendar,
 				},
-				committedRevision: factoryFixture.baseline.number,
-				committed: factoryFixture.baseline,
 			}),
 	});
 
