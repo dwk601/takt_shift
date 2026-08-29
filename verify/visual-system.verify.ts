@@ -909,6 +909,121 @@ function atRuleBlock(styles: string, pattern: RegExp, label: string): string {
 	return balanced(styles, open, "{}").slice(1, -1);
 }
 
+/** Splits a CSS function's argument text at its top-level commas. */
+function topLevelSplit(args: string): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let start = 0;
+	for (let index = 0; index < args.length; index += 1) {
+		const char = args[index];
+		if (char === "(") depth += 1;
+		else if (char === ")") depth -= 1;
+		else if (char === "," && depth === 0) {
+			parts.push(args.slice(start, index));
+			start = index + 1;
+		}
+	}
+	parts.push(args.slice(start));
+	return parts.map((part) => part.trim()).filter((part) => part.length > 0);
+}
+
+/** Resolves a CSS length (including min/max/clamp) to px at a viewport width. */
+function resolvePx(expression: string, viewportWidth: number): number {
+	const text = expression.trim();
+	const call = /^(min|max|clamp)\(([\s\S]*)\)$/.exec(text);
+	if (call) {
+		const parts = topLevelSplit(call[2]).map((part) =>
+			resolvePx(part, viewportWidth),
+		);
+		if (call[1] === "min") return Math.min(...parts);
+		if (call[1] === "max") return Math.max(...parts);
+		return Math.min(Math.max(parts[0], parts[1]), parts[2]);
+	}
+	const length = /^(-?[\d.]+)(px|rem|em|vw|vmin)?$/.exec(text);
+	assert.ok(length, `cannot resolve the CSS length \`${expression.trim()}\``);
+	const value = Number(length[1]);
+	switch (length[2]) {
+		case "rem":
+		case "em":
+			return value * 16;
+		case "vw":
+		case "vmin":
+			return (value / 100) * viewportWidth;
+		default:
+			return value;
+	}
+}
+
+interface ResponsiveRule {
+	at: number;
+	min: number;
+	max: number;
+	where: string;
+	decls: Record<string, string>;
+}
+
+/**
+ * Every rule for `selector` in source order, tagged with the viewport-width
+ * range its enclosing media query allows. Width-agnostic media queries (the
+ * reduced-motion block, say) keep the range they inherit.
+ */
+function responsiveRules(styles: string, selector: string): ResponsiveRule[] {
+	const found: ResponsiveRule[] = [];
+	function walk(
+		scope: string,
+		offset: number,
+		min: number,
+		max: number,
+		where: string,
+	): void {
+		let cursor = 0;
+		for (;;) {
+			const open = scope.indexOf("{", cursor);
+			if (open < 0) return;
+			const prelude = scope.slice(cursor, open).replace(/\s+/g, " ").trim();
+			const block = balanced(scope, open, "{}");
+			if (prelude.startsWith("@media")) {
+				walk(
+					block.slice(1, -1),
+					offset + open + 1,
+					Number(/min-width:\s*([\d.]+)px/.exec(prelude)?.[1] ?? min),
+					Number(/max-width:\s*([\d.]+)px/.exec(prelude)?.[1] ?? max),
+					prelude,
+				);
+			} else if (!prelude.startsWith("@")) {
+				const selectors = prelude
+					.split(",")
+					.map((entry) => entry.replace(/\s+/g, " ").trim());
+				if (selectors.includes(selector)) {
+					found.push({
+						at: offset + open,
+						min,
+						max,
+						where,
+						decls: cssDeclarations(block.slice(1, -1)),
+					});
+				}
+			}
+			cursor = open + block.length;
+		}
+	}
+	walk(styles, 0, 0, Number.POSITIVE_INFINITY, "top level");
+	return found.sort((left, right) => left.at - right.at);
+}
+
+/** The declarations that survive the cascade at one viewport width. */
+function declarationsAtWidth(
+	rules: ResponsiveRule[],
+	width: number,
+): Record<string, string> {
+	const merged: Record<string, string> = {};
+	for (const rule of rules) {
+		if (width < rule.min || width > rule.max) continue;
+		Object.assign(merged, rule.decls);
+	}
+	return merged;
+}
+
 /** A height utility at any breakpoint: h-, min-h-, max-h-. */
 const HEIGHT_UTILITY =
 	/(?:^|[\s"])(?:(?:sm|md|lg|xl|2xl):)?(?:min-|max-)?h-[^\s"]+/;
@@ -957,12 +1072,15 @@ test("landing: one header-linked svh height owns the first viewport", () => {
 		styles.match(/calc\(\s*100svh\s*-\s*var\(\s*--landing-chrome\s*\)\s*\)/g) ??
 		[]
 	).length;
+	assert.ok(
+		viewportUnits > 0,
+		"the hero must still claim the first viewport in svh",
+	);
 	assert.equal(
 		linked,
 		viewportUnits,
-		`every 100svh must subtract var(--landing-chrome); ${viewportUnits - linked} bare use(s) remain`,
+		`every viewport height must subtract var(--landing-chrome); ${viewportUnits - linked} bare use(s) remain`,
 	);
-	assert.equal(viewportUnits, 2, "the small-screen and desktop heights, and no more");
 	const unsafeUnits = [...styles.matchAll(/\b[\d.]+(?:dvh|lvh|vh)\b/g)].map(
 		(match) => match[0],
 	);
@@ -1071,6 +1189,106 @@ test("landing: the scene frame holds 4/3 on small screens and fills the desktop 
 		false,
 		`the aspect ratio is responsive and lives in src/styles.css, not in a static utility: ${frameTag.trim()}`,
 	);
+});
+
+test("landing: the frame steps 4/3, then a bounded height, then a stretched fill", () => {
+	const styles = read(stylesPath);
+	const rules = responsiveRules(styles, ".landing-scene-frame");
+	assert.ok(
+		rules.length >= 3,
+		`the frame must answer to three viewport bands, found ${rules.length}: ${rules.map((rule) => rule.where).join(" | ")}`,
+	);
+
+	// A phone keeps the 4/3 box: at 390 the ratio is what gives the frame any
+	// height at all, so nothing may have overridden it.
+	const phone = declarationsAtWidth(rules, 390);
+	assert.ok(
+		/^4\s*\/\s*3$/.test(phone["aspect-ratio"] ?? ""),
+		`at 390px the frame must still be a 4/3 box, got ${phone["aspect-ratio"] ?? "nothing"}`,
+	);
+	for (const property of ["height", "min-height"]) {
+		assert.equal(
+			phone[property],
+			undefined,
+			`at 390px a ${property} would fight the aspect ratio that sizes the frame`,
+		);
+	}
+
+	// 768-1023 is still one column, but 4/3 of a tablet is taller than the fold,
+	// so the ratio is released for a height that is capped instead.
+	for (const width of [768, 900, 1023]) {
+		const tablet = declarationsAtWidth(rules, width);
+		assert.equal(
+			tablet["aspect-ratio"],
+			"auto",
+			`at ${width}px the 4/3 box must be released, got ${tablet["aspect-ratio"] ?? "nothing"}`,
+		);
+		assert.ok(
+			tablet.height,
+			`at ${width}px the frame needs an explicit height once the ratio is gone, or it collapses`,
+		);
+		const height = resolvePx(tablet.height, width);
+		const asRatio = (width * 3) / 4;
+		assert.ok(
+			height > 0 && height < asRatio,
+			`at ${width}px the frame resolves to ${Math.round(height)}px; it must be shorter than the ${Math.round(asRatio)}px a 4/3 box would demand, which is what overflowed the first viewport`,
+		);
+		assert.equal(
+			/[\d.](?:s|d|l)?vh\b/.test(tablet.height),
+			false,
+			`the intermediate height must not spend the viewport-height budget .landing-hero already claims, got ${tablet.height}`,
+		);
+	}
+
+	// Capped, not merely smaller: an absolute term must dominate as the
+	// viewport widens, or the frame grows right back through the fold.
+	const intermediate = declarationsAtWidth(rules, 900).height;
+	assert.equal(
+		resolvePx(intermediate, 1e6),
+		resolvePx(intermediate, 1e7),
+		`\`${intermediate}\` keeps growing with the viewport; the intermediate height needs an absolute cap`,
+	);
+
+	// The two overrides must meet exactly, or a viewport in the seam gets the
+	// 4/3 box back at a width where it does not fit.
+	const banded = rules.find(
+		(rule) => rule.min > 0 && Number.isFinite(rule.max),
+	);
+	const desktopBand = rules.find(
+		(rule) => rule.min >= 1024 && !Number.isFinite(rule.max),
+	);
+	assert.ok(banded, "the intermediate step must be bounded on both sides");
+	assert.ok(desktopBand, "the desktop step must be open-ended above 1024px");
+	assert.equal(
+		desktopBand.min - banded.max,
+		1,
+		`the bands must be contiguous: ${banded.where} ends at ${banded.max}px and ${desktopBand.where} starts at ${desktopBand.min}px`,
+	);
+
+	// 1024 and up: two columns, and the frame fills the fixed-height row.
+	for (const width of [1024, 1440]) {
+		const desktop = declarationsAtWidth(rules, width);
+		assert.equal(
+			desktop["aspect-ratio"],
+			"auto",
+			`at ${width}px a retained ratio would stop the frame filling the row`,
+		);
+		assert.equal(
+			desktop["align-self"],
+			"stretch",
+			`at ${width}px the frame must stretch to the hero row, got ${desktop["align-self"] ?? "nothing"}`,
+		);
+		assert.equal(
+			desktop["min-height"],
+			"0",
+			`at ${width}px min-height: 0 keeps the stretched frame inside the viewport-height row`,
+		);
+		assert.equal(
+			desktop.height,
+			"auto",
+			`at ${width}px the row sizes the frame, so its own height must yield, got ${desktop.height ?? "nothing"}`,
+		);
+	}
 });
 
 test("landing: the stage layers the fallback under the canvas and reveals on ready", () => {

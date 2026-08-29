@@ -1645,6 +1645,286 @@ test("hero: the refresh runs before the first paint and on both theme signals", 
 });
 
 /* ------------------------------------------------------------------ *
+ * 11b. The lights the refresh derives are actually light, in both themes.
+ *
+ * A light's colour multiplies the surfaces it hits. Reading a near-black
+ * foreground token for a light in light mode therefore does not "darken the
+ * scene" a little; it cancels it. These checks resolve each light's colour
+ * expression against the real palettes and the real reader, so the property
+ * being asserted is the resulting colour, not the token that produced it.
+ * ------------------------------------------------------------------ */
+
+const themeRefreshBody = handlerBody(themeHandlerName);
+
+/** The surface and foreground families. A hue token here tints every face. */
+const NEUTRAL_TOKENS = new Set([
+	"--bg",
+	"--surface",
+	"--surface-raised",
+	"--fg",
+	"--fg-muted",
+]);
+
+/** Splits a call's argument text at its top-level commas. */
+function topLevelSplit(args: string): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let start = 0;
+	for (let index = 0; index < args.length; index += 1) {
+		const char = args[index];
+		if (char === "(") depth += 1;
+		else if (char === ")") depth -= 1;
+		else if (char === "," && depth === 0) {
+			parts.push(args.slice(start, index));
+			start = index + 1;
+		}
+	}
+	parts.push(args.slice(start));
+	return parts.map((part) => part.trim()).filter((part) => part.length > 0);
+}
+
+/** `reader("--a")` or `reader(dark ? "--a" : "--b")`, either branch. */
+const TOKEN_CALL = `${tokenReader.name}\\(\\s*(?:\\w+\\s*\\?\\s*)?"(--[\\w-]+)"(?:\\s*:\\s*"(--[\\w-]+)")?\\s*\\)`;
+
+/** The token an expression resolves to on the dark or the light branch. */
+function tokenOn(expression: string, dark: boolean): string {
+	const match = new RegExp(TOKEN_CALL).exec(expression);
+	assert.ok(
+		match,
+		`expected a ${tokenReader.name}("--token") call in \`${expression.trim()}\``,
+	);
+	return dark ? match[1] : (match[2] ?? match[1]);
+}
+
+/** Every token a colour expression can resolve to on one branch. */
+function tokensOn(expression: string, dark: boolean): string[] {
+	return [...expression.matchAll(new RegExp(TOKEN_CALL, "g"))].map((match) =>
+		dark ? match[1] : (match[2] ?? match[1]),
+	);
+}
+
+/** The number a `dark ? a : b` (or plain literal) resolves to on one branch. */
+function numberOn(expression: string, dark: boolean): number {
+	const ternary = /\?\s*(-?[\d.]+)\s*:\s*(-?[\d.]+)/.exec(expression);
+	const raw = ternary ? (dark ? ternary[1] : ternary[2]) : expression.trim();
+	const value = Number(raw);
+	assert.ok(
+		Number.isFinite(value),
+		`expected a numeric factor, got \`${expression.trim()}\``,
+	);
+	return value;
+}
+
+/** The slice of the refresh that re-derives one light's colour. */
+function lightSegment(name: string): string {
+	const start = themeRefreshBody.indexOf(`${name}.color`);
+	assert.notEqual(
+		start,
+		-1,
+		`${name} must be re-coloured by ${themeHandlerName}`,
+	);
+	const end = themeRefreshBody.indexOf(`${name}.intensity`, start);
+	assert.notEqual(
+		end,
+		-1,
+		`${name} must be re-balanced by ${themeHandlerName}`,
+	);
+	return themeRefreshBody.slice(start, end);
+}
+
+/** Runs a `.copy(token).lerp(token, t)...` chain against one palette. */
+function resolveLightColor(
+	segment: string,
+	dark: boolean,
+	read: (token: string) => THREE.Color,
+): THREE.Color {
+	const copyAt = segment.indexOf(".copy(");
+	assert.notEqual(
+		copyAt,
+		-1,
+		`a re-themed light must copy a token colour: ${segment.trim()}`,
+	);
+	const base = callArguments(segment, copyAt + ".copy".length);
+	const color = read(tokenOn(base, dark)).clone();
+	let cursor = 0;
+	for (;;) {
+		const at = segment.indexOf(".lerp(", cursor);
+		if (at < 0) return color;
+		const [target, factor] = topLevelSplit(
+			callArguments(segment, at + ".lerp".length),
+		);
+		color.lerp(read(tokenOn(target, dark)), numberOn(factor, dark));
+		cursor = at + ".lerp(".length;
+	}
+}
+
+/** Luma of an already-resolved colour, through the scene's own classifier. */
+function lumaOf(readers: TokenReaders, color: THREE.Color): number {
+	readers.tokens["--verify-probe"] = `#${color.getHexString()}`;
+	return readers.luma("--verify-probe");
+}
+
+const sceneLights = [
+	...source.matchAll(/const (\w+) = new THREE\.(\w*Light)\(/g),
+].map((match) => ({ name: match[1], kind: match[2] }));
+
+test("hero: every light resolves to a bright neutral, never a near-black foreground", () => {
+	assert.ok(
+		sceneLights.length >= 3,
+		`the scene needs an ambient, a key and a fill, found ${JSON.stringify(sceneLights)}`,
+	);
+	const palettes: [string, boolean, TokenReaders][] = [
+		["light", false, readersFor(lightPalette)],
+		["dark", true, readersFor(attributeDarkPalette)],
+	];
+	for (const light of sceneLights) {
+		const segment = lightSegment(light.name);
+		const resolved = new Map<string, string>();
+		for (const [label, dark, readers] of palettes) {
+			for (const token of tokensOn(segment, dark)) {
+				assert.ok(
+					NEUTRAL_TOKENS.has(token),
+					`${light.name} takes its ${label} colour from ${token}; a hue token would wash the whole scene in that hue`,
+				);
+			}
+			const color = quietly(() =>
+				resolveLightColor(segment, dark, readers.read),
+			);
+			const luma = lumaOf(readers, color);
+			resolved.set(label, color.getHexString());
+			// A light darker than the surfaces it lights subtracts from them.
+			assert.ok(
+				luma > 0.15,
+				`${light.name} resolves to #${color.getHexString()} (luma ${luma.toFixed(3)}) in ${label} mode; a near-black light cancels the scene instead of lighting it`,
+			);
+			assert.ok(
+				luma < 0.99,
+				`${light.name} resolves to #${color.getHexString()} (luma ${luma.toFixed(3)}) in ${label} mode; a fully blown light leaves no shading to read`,
+			);
+			if (!dark) {
+				// The regression this guards: light mode used to read --fg /
+				// --fg-muted, which are near-black in the light palette.
+				assert.ok(
+					luma > 0.5,
+					`${light.name} resolves to #${color.getHexString()} (luma ${luma.toFixed(3)}) in light mode; light mode must be lit by the bright surface family, not by a foreground token`,
+				);
+			}
+		}
+		assert.notEqual(
+			resolved.get("light"),
+			resolved.get("dark"),
+			`${light.name} resolves to the same colour in both themes, so re-deriving it is a no-op`,
+		);
+	}
+});
+
+test("hero: the refresh re-balances every light, and nothing else sets them", () => {
+	// Whatever the refresh writes must be the only writer, or the first paint
+	// and a later theme change disagree about the scene's exposure.
+	const outsideRefresh = source.replace(themeRefreshBody, "");
+	for (const light of sceneLights) {
+		for (const [pattern, why] of [
+			[new RegExp(`${light.name}\\.color\\s*\\.`), "colour"],
+			[new RegExp(`${light.name}\\.intensity\\s*=`), "intensity"],
+		] as [RegExp, string][]) {
+			assert.equal(
+				pattern.test(outsideRefresh),
+				false,
+				`${light.name}'s ${why} is set outside ${themeHandlerName}; the refresh must stay the single owner or a theme change cannot correct it`,
+			);
+		}
+		const intensity = new RegExp(
+			`${light.name}\\.intensity\\s*=\\s*([^;]+);`,
+		).exec(themeRefreshBody);
+		assert.ok(intensity, `${light.name} must be re-balanced per theme`);
+		const [inDark, inLight] = [true, false].map((dark) =>
+			numberOn(intensity[1], dark),
+		);
+		for (const [label, value] of [
+			["dark", inDark],
+			["light", inLight],
+		] as [string, number][]) {
+			assert.ok(
+				value > 0 && value < 10,
+				`${light.name} intensity in ${label} mode is ${value}; that is off the usable range`,
+			);
+		}
+		assert.notEqual(
+			inDark,
+			inLight,
+			`${light.name} keeps one intensity for both themes; one exposure does not suit a dark and a light palette`,
+		);
+	}
+
+	// Tone mapping is the other half of the balance, and it is theme-dependent.
+	const exposure = /(\w+)\.toneMappingExposure\s*=\s*([^;]+);/.exec(
+		themeRefreshBody,
+	);
+	assert.ok(
+		exposure,
+		`${themeHandlerName} must re-set the tone mapping exposure; the same exposure cannot suit both palettes`,
+	);
+	const [darkExposure, lightExposure] = [true, false].map((dark) =>
+		numberOn(exposure[2], dark),
+	);
+	for (const [label, value] of [
+		["dark", darkExposure],
+		["light", lightExposure],
+	] as [string, number][]) {
+		assert.ok(
+			value > 0 && value <= 2,
+			`the ${label} exposure ${value} is outside a sane range`,
+		);
+	}
+	assert.equal(
+		/toneMappingExposure/.test(source.replace(themeRefreshBody, "")),
+		false,
+		`the exposure must be owned by ${themeHandlerName} alone`,
+	);
+});
+
+test("hero: no alpha-carrying token is ever read as a scene colour", () => {
+	// THREE.Color parses rgba()/hsla() by discarding the alpha channel, so a
+	// hairline token resolves to its solid base: near-black, at full strength.
+	const translucent = quietly(() => new THREE.Color("rgba(24, 24, 27, 0.11)"));
+	assert.equal(
+		translucent.getHexString(),
+		new THREE.Color("rgb(24, 24, 27)").getHexString(),
+		"THREE.Color drops alpha outright; this is why a translucent token may not back a colour",
+	);
+
+	const alphaTokens = Object.entries(lightPalette)
+		.filter(
+			([, value]) =>
+				/^(?:rgba|hsla)\(/i.test(value) || /\/\s*[\d.]+\s*\)\s*$/.test(value),
+		)
+		.map(([token]) => token)
+		.sort();
+	assert.ok(
+		alphaTokens.length > 0,
+		"the palette must still carry the translucent tokens this guards against",
+	);
+
+	// heroTokens is every "--token" literal in the scene, so this covers the
+	// material callbacks, the light branches and the uniform readers alike.
+	const read = heroTokens.filter((token) => alphaTokens.includes(token));
+	assert.deepEqual(
+		read,
+		[],
+		`the scene reads ${read.join(", ")}, which ${read.length === 1 ? "is" : "are"} translucent (${read.map((token) => lightPalette[token]).join(", ")}); mix opaque tokens to get a hairline instead`,
+	);
+	for (const match of source.matchAll(
+		new RegExp(`${tokenReader.name}\\(\\s*[^)]*?"(--[\\w-]+)"`, "g"),
+	)) {
+		assert.equal(
+			alphaTokens.includes(match[1]),
+			false,
+			`${match[1]} is translucent and must not be passed to ${tokenReader.name}()`,
+		);
+	}
+});
+
+/* ------------------------------------------------------------------ *
  * 12. Nothing the effect subscribes to outlives it.
  * ------------------------------------------------------------------ */
 
