@@ -14,7 +14,7 @@ export const Route = createFileRoute("/")({
 });
 
 function LandingPage() {
-	const { data: session } = authClient.useSession();
+	const { data: session, isPending } = authClient.useSession();
 	return (
 		<main className="landing-page min-h-[100dvh] bg-canvas text-fg">
 			<section className="landing-hero page-wrap grid min-h-[calc(100dvh-4.5rem)] grid-cols-1 items-center gap-8 px-4 py-8 md:px-6 md:py-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-12 lg:px-8 lg:py-12">
@@ -29,7 +29,15 @@ function LandingPage() {
 						Inspect a synthetic factory, test deterministic changes, and keep
 						human approval in the loop.
 					</p>
-					{session ? (
+					{isPending ? (
+						<button
+							className="mt-8 inline-flex min-h-11 items-center justify-center rounded border border-line bg-surface-raised px-5 py-3 text-sm font-semibold text-fg-muted outline-hidden disabled:cursor-wait disabled:opacity-70"
+							disabled
+							type="button"
+						>
+							Checking session
+						</button>
+					) : session ? (
 						<Link
 							className="mt-8 inline-flex min-h-11 items-center justify-center rounded border border-accent bg-accent px-5 py-3 text-sm font-semibold text-accent-fg outline-hidden transition-[background-color,border-color,transform] duration-150 hover:bg-accent/90 focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px"
 							to="/workspace"

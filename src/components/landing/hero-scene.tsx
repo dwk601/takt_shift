@@ -47,6 +47,33 @@ export function HeroScene() {
 			speed: number;
 		}> = [];
 		const clock = { elapsed: 0, previous: 0 };
+		let animate: (() => void) | undefined;
+
+		function renderStaticFrame() {
+			if (!renderer || !scene || !camera) return;
+			renderer.render(scene, camera);
+		}
+
+		function stopAnimation() {
+			if (!renderer) return;
+			renderer.setAnimationLoop(null);
+			animationStarted = false;
+		}
+
+		function startAnimation() {
+			const currentAnimation = animate;
+			if (
+				!renderer ||
+				!currentAnimation ||
+				cancelled ||
+				reduceMotion ||
+				animationStarted
+			)
+				return;
+			clock.previous = performance.now() / 1000;
+			renderer.setAnimationLoop(currentAnimation);
+			animationStarted = true;
+		}
 
 		function handleResize() {
 			const currentHost = hostRef.current;
@@ -56,10 +83,19 @@ export function HeroScene() {
 			camera.aspect = width / height;
 			camera.updateProjectionMatrix();
 			renderer.setSize(width, height, false);
+			if (reduceMotion && animate) renderStaticFrame();
 		}
 
 		function handleMotionPreference(event: MediaQueryListEvent) {
+			if (reduceMotion === event.matches) return;
 			reduceMotion = event.matches;
+			if (!renderer) return;
+			if (reduceMotion) {
+				renderStaticFrame();
+				stopAnimation();
+			} else {
+				startAnimation();
+			}
 		}
 
 		function addDisposable<T extends Disposable>(resource: T): T {
@@ -176,10 +212,9 @@ export function HeroScene() {
 				const signalMaterial = addDisposable(
 					new THREE.MeshStandardNodeMaterial(),
 				);
+				const signalEmissive = TSL.uniform(0.18);
 				signalMaterial.colorNode = TSL.color(0x4ec98f);
-				signalMaterial.emissiveNode = TSL.color(0x4ec98f).mul(
-					TSL.oscSine(TSL.time.mul(0.45)).mul(0.12).add(0.12),
-				);
+				signalMaterial.emissiveNode = TSL.color(0x4ec98f).mul(signalEmissive);
 				signalMaterial.roughnessNode = TSL.float(0.45);
 				signalMaterial.metalnessNode = TSL.float(0.18);
 				const signalGeometry = addDisposable(
@@ -239,7 +274,6 @@ export function HeroScene() {
 				reduceMotion = motionQuery.matches;
 				motionQuery.addEventListener("change", handleMotionPreference);
 				window.addEventListener("resize", handleResize);
-				handleResize();
 				const currentHost = hostRef.current;
 				if (!currentHost) {
 					dispose();
@@ -248,8 +282,9 @@ export function HeroScene() {
 				currentHost.appendChild(nextRenderer.domElement);
 				nextRenderer.domElement.setAttribute("aria-hidden", "true");
 				nextRenderer.domElement.setAttribute("data-renderer", "webgpu");
+				handleResize();
 
-				const animate = () => {
+				animate = () => {
 					if (!renderer || !scene || !camera) return;
 					const now = performance.now() / 1000;
 					const delta = Math.min(now - clock.previous, 0.05);
@@ -268,8 +303,12 @@ export function HeroScene() {
 					renderer.render(scene, camera);
 				};
 
-				nextRenderer.setAnimationLoop(animate);
-				animationStarted = true;
+				if (reduceMotion) {
+					renderStaticFrame();
+					nextRenderer.setAnimationLoop(null);
+				} else {
+					startAnimation();
+				}
 				if (!cancelled) setStatus("ready");
 			} catch {
 				dispose();

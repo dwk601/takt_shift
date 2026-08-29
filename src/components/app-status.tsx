@@ -23,12 +23,20 @@ export function AppStatus({ kind }: AppStatusProps) {
 						? "The address may be out of date. Return to the workspace and pick up where you left off."
 						: "Something went wrong while opening this workspace. Return to the workspace and try again."}
 				</p>
-				<Link
-					className="mt-6 inline-flex rounded border border-line bg-surface-raised px-4 py-2.5 text-sm font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
-					to="/workspace"
-				>
-					Return to workspace
-				</Link>
+				<div className="mt-6 flex flex-wrap gap-3">
+					<Link
+						className="inline-flex rounded border border-line bg-surface-raised px-4 py-2.5 text-sm font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
+						to="/"
+					>
+						Return to public landing
+					</Link>
+					<Link
+						className="inline-flex rounded border border-line bg-surface-raised px-4 py-2.5 text-sm font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
+						to="/workspace"
+					>
+						Return to workspace
+					</Link>
+				</div>
 			</section>
 		</main>
 	);
