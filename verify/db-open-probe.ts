@@ -8,17 +8,21 @@
  *
  * It is not a suite and is deliberately absent from `run-all.ts`. It reports
  * through a result file rather than stdout so the parent never has to guess
- * which line was the payload.
+ * which line was the payload. The parent may also spawn it from a cwd that has
+ * no `drizzle/` folder, so nothing here may assume a migrated database: a
+ * missing table is reported as `null`, never thrown.
  *
  *   npx tsx verify/db-open-probe.ts open <resultFile>
  *   npx tsx verify/db-open-probe.ts load <resultFile> <userId>
  */
 import { writeFileSync } from "node:fs";
+import type Database from "better-sqlite3";
 
 interface ProbeResult {
 	ok: boolean;
 	columns?: string[];
-	appliedMigrations?: number;
+	/** `null` when `__drizzle_migrations` does not exist yet. */
+	appliedMigrations?: number | null;
 	state?: unknown;
 	error?: string;
 }
@@ -28,6 +32,23 @@ if (!resultFile) throw new Error("the probe needs a result file path");
 
 function emit(result: ProbeResult): void {
 	writeFileSync(resultFile as string, JSON.stringify(result));
+}
+
+/** How many migrations drizzle has recorded, or null when it never ran here. */
+function countAppliedMigrations(
+	connection: Database.Database,
+): number | null {
+	const table = connection
+		.prepare(
+			"select name from sqlite_master where type = 'table' and name = '__drizzle_migrations'",
+		)
+		.get();
+	if (!table) return null;
+	return (
+		connection
+			.prepare("select count(*) as count from __drizzle_migrations")
+			.get() as { count: number }
+	).count;
 }
 
 try {
@@ -40,11 +61,7 @@ try {
 	)
 		.map((column) => column.name)
 		.sort();
-	const appliedMigrations = (
-		sqlite.prepare("select count(*) as count from __drizzle_migrations").get() as {
-			count: number;
-		}
-	).count;
+	const appliedMigrations = countAppliedMigrations(sqlite);
 
 	if (mode === "open") {
 		emit({ ok: true, columns, appliedMigrations });

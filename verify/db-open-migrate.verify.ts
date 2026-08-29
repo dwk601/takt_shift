@@ -11,6 +11,10 @@
  * `src/db/index.ts` migrates on open. This suite covers exactly that: it builds
  * a pre-0003 database on disk, then opens it from a *fresh process* the way a
  * new `vite dev` server would, and checks the database came back usable.
+ *
+ * The follow-up: migrating on open may only happen when the migrations are
+ * actually there. A process whose cwd has no `drizzle/meta/_journal.json` must
+ * open the database anyway instead of dying on "Can't find meta/_journal.json".
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -71,18 +75,31 @@ interface StoredRow {
 interface ProbeResult {
 	ok: boolean;
 	columns?: string[];
-	appliedMigrations?: number;
+	appliedMigrations?: number | null;
 	state?: SandboxState;
 	error?: string;
 }
+
+const journal = JSON.parse(
+	readFileSync(join(migrationsFolder, "meta/_journal.json"), "utf8"),
+) as { entries: { tag: string }[] };
+
+/**
+ * The committed journal is the only source of truth for how many migrations a
+ * finished migrator run must have recorded. Never hard-code the number: a new
+ * migration would then quietly stop being checked.
+ */
+const EXPECTED_MIGRATIONS = journal.entries.length;
+
+/** The number of migrations that precede the one adding `catalog_json`. */
+const PRE_CATALOG_MIGRATIONS = journal.entries.findIndex((entry) =>
+	entry.tag.startsWith("0003"),
+);
 
 /** A copy of the migrations folder truncated to the first `count` entries. */
 function truncatedMigrations(root: string, count: number): string {
 	const folder = join(root, `migrations-through-${count}`);
 	mkdirSync(join(folder, "meta"), { recursive: true });
-	const journal = JSON.parse(
-		readFileSync(join(migrationsFolder, "meta/_journal.json"), "utf8"),
-	) as { entries: { tag: string }[] };
 	const entries = journal.entries.slice(0, count);
 	writeFileSync(
 		join(folder, "meta/_journal.json"),
@@ -135,7 +152,7 @@ const stuckScenario: Scenario = {
  */
 function makePreCatalogDatabase(name: string): string {
 	const file = join(temporaryRoot, `${name}.db`);
-	const partial = truncatedMigrations(temporaryRoot, 3);
+	const partial = truncatedMigrations(temporaryRoot, PRE_CATALOG_MIGRATIONS);
 	const connection = new Database(file);
 	migrate(drizzle(connection), { migrationsFolder: partial });
 	assert.deepEqual(
@@ -176,16 +193,24 @@ function openInFreshProcess(
 	file: string,
 	mode: "open" | "load",
 	userId?: string,
+	cwd: string = repoRoot,
 ): { result: ProbeResult; status: number | null; output: string } {
 	probeRuns += 1;
 	const resultFile = join(temporaryRoot, `probe-${probeRuns}.json`);
 	const spawned = spawnSync(
-		"node_modules/.bin/tsx",
+		join(repoRoot, "node_modules/.bin/tsx"),
 		[probeScript, mode, resultFile, ...(userId ? [userId] : [])],
 		{
-			cwd: repoRoot,
+			cwd,
 			encoding: "utf8",
-			env: { ...process.env, DATABASE_URL: `file:${file}` },
+			env: {
+				...process.env,
+				DATABASE_URL: `file:${file}`,
+				// tsx finds tsconfig.json from its own cwd, so a probe spawned
+				// outside the repo needs it pointed out. Loader configuration only;
+				// `src/db/index.ts` still sees the foreign cwd it is being tested on.
+				TSX_TSCONFIG_PATH: join(repoRoot, "tsconfig.json"),
+			},
 		},
 	);
 	const output = `${spawned.stdout ?? ""}${spawned.stderr ?? ""}`;
@@ -202,6 +227,26 @@ function openInFreshProcess(
 /* ------------------------------------------------------------------ *
  * The fixture really is broken before anything opens it.
  * ------------------------------------------------------------------ */
+
+test("db open: the committed journal is what the counts are derived from", () => {
+	assert.ok(
+		EXPECTED_MIGRATIONS >= 4,
+		`the journal must list every migration, saw ${EXPECTED_MIGRATIONS}`,
+	);
+	assert.ok(
+		PRE_CATALOG_MIGRATIONS > 0,
+		"the journal must contain the 0003 catalog migration",
+	);
+	assert.equal(
+		new Set(journal.entries.map((entry) => entry.tag)).size,
+		EXPECTED_MIGRATIONS,
+		"journal tags are unique, so entries.length is the applied-count oracle",
+	);
+	assert.ok(
+		existsSync(join(migrationsFolder, "meta/_journal.json")),
+		"the repo root really does ship the journal src/db looks for",
+	);
+});
 
 test("db open: a database stuck at 0002 cannot serve catalog_json", () => {
 	const file = makePreCatalogDatabase("control");
@@ -235,8 +280,8 @@ test("db open: importing src/db applies migration 0003 to a pre-0003 database", 
 	);
 	assert.equal(
 		result.appliedMigrations,
-		4,
-		"all four migrations must be recorded as applied",
+		EXPECTED_MIGRATIONS,
+		"every migration in the journal must be recorded as applied",
 	);
 	assert.deepEqual(
 		columnNames(new Database(file, { readonly: true })),
@@ -354,7 +399,7 @@ test("db open: a second open is idempotent", () => {
 	);
 	assert.equal(
 		second.result.appliedMigrations,
-		4,
+		EXPECTED_MIGRATIONS,
 		"migrations are not re-applied on a second open",
 	);
 	assert.deepEqual(
@@ -366,6 +411,95 @@ test("db open: a second open is idempotent", () => {
 	const third = openInFreshProcess(file, "load", "stuck-draft");
 	assert.equal(third.result.ok, true, third.output);
 	assert.deepEqual(readRows(file), afterFirst, "loading again writes nothing");
+});
+
+/* ------------------------------------------------------------------ *
+ * Migrating on open may only happen where the migrations exist.
+ * ------------------------------------------------------------------ */
+
+/** A cwd that is emphatically not the repo root: no drizzle/ folder at all. */
+function cwdWithoutJournal(name: string): string {
+	const folder = join(temporaryRoot, `cwd-${name}`);
+	mkdirSync(folder, { recursive: true });
+	assert.equal(
+		existsSync(join(folder, "drizzle/meta/_journal.json")),
+		false,
+		"the fixture cwd must not contain a drizzle journal",
+	);
+	return folder;
+}
+
+test("db open: a cwd without drizzle/meta/_journal.json opens instead of throwing", () => {
+	const file = makePreCatalogDatabase("foreign-cwd");
+	const before = readRows(file);
+	const { result, status, output } = openInFreshProcess(
+		file,
+		"open",
+		undefined,
+		cwdWithoutJournal("stale"),
+	);
+
+	assert.doesNotMatch(
+		output,
+		/Can't find meta\/_journal\.json/,
+		"opening from a journal-less cwd must not explode in the migrator",
+	);
+	assert.equal(result.ok, true, `the probe failed: ${result.error}\n${output}`);
+	assert.equal(status, 0, "a missing migrations folder is not a crash");
+	assert.deepEqual(
+		result.columns,
+		PRE_CATALOG_COLUMNS,
+		"with no journal at the cwd, nothing is migrated",
+	);
+	assert.equal(
+		result.appliedMigrations,
+		PRE_CATALOG_MIGRATIONS,
+		"the applied-migration count is left exactly where it was",
+	);
+	assert.deepEqual(readRows(file), before, "the skipped open writes nothing");
+
+	// The skip is about the cwd, not about the database: from the repo root the
+	// same file still upgrades.
+	const fromRepoRoot = openInFreshProcess(file, "open");
+	assert.equal(fromRepoRoot.result.ok, true, fromRepoRoot.output);
+	assert.deepEqual(fromRepoRoot.result.columns, MIGRATED_COLUMNS);
+	assert.equal(fromRepoRoot.result.appliedMigrations, EXPECTED_MIGRATIONS);
+});
+
+test("db open: an unmigrated database in a journal-less cwd still opens", () => {
+	const folder = cwdWithoutJournal("fresh");
+	const file = join(temporaryRoot, "never-migrated.db");
+	const { result, status, output } = openInFreshProcess(
+		file,
+		"open",
+		undefined,
+		folder,
+	);
+
+	assert.doesNotMatch(output, /Can't find meta\/_journal\.json/);
+	assert.equal(result.ok, true, `the probe failed: ${result.error}\n${output}`);
+	assert.equal(status, 0);
+	assert.deepEqual(
+		result.columns,
+		[],
+		"no journal at the cwd means no sandboxes table is created",
+	);
+	assert.equal(
+		result.appliedMigrations,
+		null,
+		"the migrator never ran, so it recorded nothing",
+	);
+	assert.ok(existsSync(file), "the connection itself still opened the file");
+
+	// And the very same file migrates once it is opened where the journal is.
+	const fromRepoRoot = openInFreshProcess(file, "open");
+	assert.equal(fromRepoRoot.result.ok, true, fromRepoRoot.output);
+	assert.deepEqual(
+		fromRepoRoot.result.columns,
+		MIGRATED_COLUMNS,
+		"opening from the repo root migrates the same file from scratch",
+	);
+	assert.equal(fromRepoRoot.result.appliedMigrations, EXPECTED_MIGRATIONS);
 });
 
 await run("db-open-migrate");
