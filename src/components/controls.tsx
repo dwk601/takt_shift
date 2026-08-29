@@ -34,11 +34,12 @@ export function Controls({ onCommandResult }: ControlsProps) {
 	return (
 		<section className="rounded border border-line bg-surface p-5 sm:p-6">
 			<div>
-				<h2 className="text-xl font-semibold text-fg">Operate deliberately</h2>
-				<p className="mt-2 max-w-2xl text-sm leading-6 text-fg-muted">
-					Every edit is a replayable command. Review is a handoff; only the
-					human approval action changes the committed revision.
-				</p>
+				<h2
+					className="text-xl font-semibold text-fg"
+					title="Every edit is a replayable command. Review is a handoff; only the human approval action changes the committed revision."
+				>
+					Operate deliberately
+				</h2>
 			</div>
 
 			<div className="mt-5 flex flex-wrap gap-3">
