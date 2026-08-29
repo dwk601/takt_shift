@@ -65,10 +65,11 @@ export function ScenarioBoard({
 				onSubmit={moveSelectedOrder}
 			>
 				<div>
-					<p className="text-sm font-semibold text-fg">Manual move</p>
-					<p className="mt-1 text-xs leading-5 text-fg-muted">
-						Move by stable order and machine ids. Choose append or a sequence
-						anchor; protected orders remain locked.
+					<p
+						className="text-sm font-semibold text-fg"
+						title="Move by stable order and machine ids. Choose append or a sequence anchor; protected orders remain locked."
+					>
+						Manual move
 					</p>
 				</div>
 				<div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end">
