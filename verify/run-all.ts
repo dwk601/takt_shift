@@ -25,6 +25,7 @@ await import("./visual-factory.verify");
 await import("./visual-actions.verify");
 await import("./strip-copy-controls.verify");
 await import("./visual-metrics.verify");
+await import("./strip-copy-kpi.verify");
 await import("./theme-css.verify");
 await import("./theme-ui.verify");
 await import("./coolify-ops.verify");
