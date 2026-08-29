@@ -56,11 +56,6 @@ function SignInPage() {
 				<h1 className="mt-3 text-2xl font-semibold">
 					{mode === "sign-in" ? "Sign in" : "Create your account"}
 				</h1>
-				<p className="mt-2 text-sm leading-6 text-fg-muted">
-					{mode === "sign-in"
-						? "Sign in to open your production-scheduling sandbox."
-						: "Create a local account to open your production-scheduling sandbox."}
-				</p>
 
 				<form
 					className="mt-6 space-y-4"
