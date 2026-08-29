@@ -6,11 +6,7 @@ export function HeroSceneFallback({
 	message = "WebGPU scene unavailable",
 }: HeroSceneFallbackProps) {
 	return (
-		<div
-			aria-label="Factory schedule visual"
-			className="hero-scene-fallback"
-			role="img"
-		>
+		<div className="hero-scene-fallback">
 			<div className="hero-fallback-heading">
 				<span className="font-mono text-xs uppercase tracking-[0.14em] text-accent">
 					Factory view
