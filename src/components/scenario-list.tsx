@@ -102,11 +102,6 @@ export function ScenarioList() {
 				<h1 className="mt-3 text-[clamp(2.25rem,4vw,3.25rem)] font-semibold leading-[1.08] tracking-[-0.02em] text-fg">
 					Scenario workspace
 				</h1>
-				<p className="mt-4 max-w-2xl text-sm leading-6 text-fg-muted">
-					Keep independent scheduling drafts separate from the committed
-					baseline. Open one scenario in the workspace when you are ready to
-					edit it.
-				</p>
 			</header>
 
 			{authRequired && (
@@ -144,11 +139,12 @@ export function ScenarioList() {
 					onSubmit={createScenario}
 				>
 					<div>
-						<h2 className="text-xl font-semibold text-fg">Create a scenario</h2>
-						<p className="mt-2 max-w-2xl text-sm leading-6 text-fg-muted">
-							Start from the current committed schedule. The catalog stays fixed
-							while each draft remains isolated.
-						</p>
+						<h2
+							className="text-xl font-semibold text-fg"
+							title="Start from the current committed schedule. The catalog stays fixed while each draft remains isolated."
+						>
+							Create a scenario
+						</h2>
 					</div>
 					<div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-[1fr_1.4fr_auto] md:items-end">
 						<label className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
@@ -182,13 +178,13 @@ export function ScenarioList() {
 							Create scenario
 						</button>
 					</div>
-					<p className="mt-3 text-xs text-fg-muted">
-						{inReview
-							? "Scenario changes are disabled while a scenario is awaiting review."
-							: atLimit
-								? `Scenario limit reached: ${MAX_SCENARIOS} scenarios maximum.`
-								: `You can retain up to ${MAX_SCENARIOS} scenarios.`}
-					</p>
+					{(inReview || atLimit) && (
+						<p className="mt-3 text-xs text-fg-muted">
+							{inReview
+								? "Scenario changes are disabled while a scenario is awaiting review."
+								: `Scenario limit reached: ${MAX_SCENARIOS} scenarios maximum.`}
+						</p>
+					)}
 				</form>
 
 				<ViolationList violations={lastRejections} />
@@ -211,9 +207,6 @@ export function ScenarioList() {
 					{state.scenarios.length === 0 ? (
 						<div className="mt-4 rounded border border-line bg-surface p-6 sm:p-8">
 							<h3 className="font-semibold text-fg">No scenarios yet</h3>
-							<p className="mt-2 text-sm leading-6 text-fg-muted">
-								Create a scenario to make an isolated schedule draft.
-							</p>
 							<a
 								className="mt-4 inline-flex text-sm font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
 								href="#create-scenario-form"
