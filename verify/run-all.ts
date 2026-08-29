@@ -23,7 +23,6 @@ await import("./visual-system.verify");
 await import("./visual-factory.verify");
 await import("./visual-actions.verify");
 await import("./visual-metrics.verify");
-await import("./strip-copy-scenario-board.verify");
 await import("./theme-css.verify");
 await import("./theme-ui.verify");
 await import("./coolify-ops.verify");
@@ -32,5 +31,7 @@ await import("./strip-copy-controls.verify");
 await import("./strip-copy-kpi.verify");
 await import("./strip-copy-comparison.verify");
 await import("./strip-copy-approval.verify");
+await import("./strip-copy-scenario-board.verify");
+await import("./strip-copy-scenario-list.verify");
 
 summary();
