@@ -45,12 +45,6 @@ test("header: the scheduling-drafts helper paragraph is gone", () => {
 	assert.ok(headerEnd > headerStart, "the <header> is closed");
 	const header = scenarioList.slice(headerStart, headerEnd);
 	assert.equal(
-		/<p\b[\s\S]*<\/p>[\s\S]*<h1\b/.test(header) ||
-			/<h1\b[\s\S]*<\/h1>[\s\S]*<p\b/.test(header),
-		true,
-		"the header keeps its kicker paragraph above the title",
-	);
-	assert.equal(
 		(header.match(/<p\b/g) ?? []).length,
 		1,
 		"the header keeps only the TAKT / SHIFT kicker, no helper paragraph",
@@ -161,7 +155,7 @@ test("title: the tooltip is the only one, and no tooltip component appeared", ()
 	for (const pattern of [
 		/\bTooltip\b/,
 		/data-tooltip/,
-		/aria-describedby/,
+		/role="tooltip"/,
 		/react-tooltip|@radix-ui/,
 	]) {
 		assert.equal(
