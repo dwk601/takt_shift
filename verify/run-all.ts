@@ -30,5 +30,6 @@ await import("./strip-copy-sandbox-page.verify");
 await import("./strip-copy-controls.verify");
 await import("./strip-copy-kpi.verify");
 await import("./strip-copy-comparison.verify");
+await import("./strip-copy-approval.verify");
 
 summary();

@@ -36,9 +36,11 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 						<h2 className="text-xl font-semibold" id="approval-dialog-title">
 							Review before commit
 						</h2>
-						<p className="mt-2 max-w-xl text-sm leading-6 text-fg-muted">
-							{scenario.label} is ready for a human decision. This diff is
-							recomputed from the current committed baseline.
+						<p
+							className="mt-2 max-w-xl text-sm leading-6 text-fg-muted"
+							title="Ready for a human decision. This diff is recomputed from the current committed baseline."
+						>
+							{scenario.label}
 						</p>
 					</div>
 					<span className="rounded-sm border border-warn/30 bg-warn/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-warn">
@@ -68,12 +70,11 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 						))}
 					</div>
 					<div className="mt-4 border-t border-line pt-4 text-sm">
-						<p className="font-semibold text-fg">
+						<p
+							className="font-semibold text-fg"
+							title="Protected orders cannot move. Overtime above 360 minutes is invalid."
+						>
 							{comparison.changes.length} order-level changes
-						</p>
-						<p className="mt-1 text-fg-muted">
-							Protected orders cannot move. Overtime above 360 minutes is
-							invalid.
 						</p>
 					</div>
 				</div>
