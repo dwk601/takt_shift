@@ -783,7 +783,22 @@ test("hero: every geometry and material is registered for disposal", () => {
 });
 
 test("hero: the hero scene stays the only WebGPU leaf", () => {
-	const files = execFileList();
+	const files = applicationSources();
+	// Guard the guard: a bad pathspec that silently matched nothing, or that
+	// escaped src/ and swept up this very suite, would make the check a lie.
+	assert.ok(
+		files.length > 10,
+		`expected the src/ tree to be listed, got ${files.length} files`,
+	);
+	assert.deepEqual(
+		files.filter((file) => !file.startsWith("src/")),
+		[],
+		"only application sources are scanned; verify/ and config files are not src/",
+	);
+	assert.ok(
+		files.includes(HERO),
+		`${HERO} must be part of the scanned tree`,
+	);
 	const importers = files.filter((file) =>
 		/three\/webgpu|three\/tsl/.test(readFileSync(join(repoRoot, file), "utf8")),
 	);
@@ -794,13 +809,15 @@ test("hero: the hero scene stays the only WebGPU leaf", () => {
 	);
 });
 
-function execFileList(): string[] {
-	return execFileSync("git", ["ls-files", "src", "--", "*.ts", "*.tsx"], {
+/** Tracked TypeScript under src/ only. Never verify/, never repo-root config. */
+function applicationSources(): string[] {
+	return execFileSync("git", ["ls-files", "--", "src"], {
 		cwd: repoRoot,
 		encoding: "utf8",
 	})
 		.split("\n")
-		.filter((line) => line.length > 0);
+		.map((line) => line.trim())
+		.filter((line) => line.startsWith("src/") && /\.tsx?$/.test(line));
 }
 
 await run("hero-motion");
