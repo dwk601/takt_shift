@@ -71,6 +71,32 @@ function resolveNumber(token: string): number | undefined {
 }
 
 const animateSource = braceBlock(source, source.indexOf("animate = () => {"));
+/** The `if (!reduceMotion)` branch of the render loop. */
+const guardedBranch = braceBlock(
+	animateSource,
+	animateSource.indexOf("if (!reduceMotion)"),
+);
+
+/**
+ * Where pose is actually written onto the scene. It may be inline in the loop
+ * or, as now, a named helper the loop and the static paint both call.
+ */
+function findApplier(): { name: string | null; body: string } {
+	for (const region of [guardedBranch, animateSource]) {
+		for (const match of region.matchAll(/(\w+)\(/g)) {
+			const at = source.indexOf(`function ${match[1]}(`);
+			if (at === -1) continue;
+			const body = braceBlock(source, at);
+			if (/\.position\.x\s*=/.test(body)) return { name: match[1], body };
+		}
+	}
+	if (/\.position\.x\s*=/.test(animateSource)) {
+		return { name: null, body: animateSource };
+	}
+	throw new Error("no code path writes block positions");
+}
+
+const applier = findApplier();
 
 /** The array constants, located by their literal values rather than by name. */
 const stationConst = source.match(
@@ -245,11 +271,16 @@ test("hero: the per-block sin wiggle and the group sway are gone", () => {
 		false,
 		"blocks no longer oscillate around a resting baseX; they step between stations",
 	);
-	assert.equal(
-		/\.rotation\b/.test(animateSource),
-		false,
-		`the animation loop must not rotate anything: ${animateSource.slice(0, 400)}`,
-	);
+	for (const [label, region] of [
+		["the animation loop", animateSource],
+		["the pose applier", applier.body],
+	] as [string, string][]) {
+		assert.equal(
+			/\.rotation\b/.test(region),
+			false,
+			`${label} must not rotate anything: ${region.slice(0, 400)}`,
+		);
+	}
 });
 
 /* ------------------------------------------------------------------ *
@@ -274,7 +305,7 @@ test("hero: a 2.4s takt beat and the four machine stations are named", () => {
 		"station-to-station travel is smoothstepped (t * t * (3 - 2 * t)), not linear",
 	);
 	assert.ok(
-		/\.scale\.setScalar\(|\.scale\.set\(|\.scale\.[xyz]\s*=/.test(animateSource),
+		/\.scale\.setScalar\(|\.scale\.set\(|\.scale\.[xyz]\s*=/.test(applier.body),
 		"the wrap is done by scaling a block down and back up, so mesh scale must be animated",
 	);
 });
@@ -357,10 +388,13 @@ test("hero: the lane wraps by scaling down and back up, never by a full-size jum
 	const { pose } = helpers;
 	const step = 0.002;
 	let sawShrink = false;
-	for (let station = 0; station < STATION_X.length; station += 1) {
-		let previous = pose(0, 0, station);
-		for (let t = step; t < 3 * TAKT_BEAT; t += step) {
-			const current = pose(t, 0, station);
+	// Every lane, so the instant a parked lane un-parks is covered too.
+	for (const [lane, station] of [0, 1, 2].flatMap((lane) =>
+		[0, 1, 2, 3].map((station) => [lane, station] as [number, number]),
+	)) {
+		let previous = pose(0, lane, station);
+		for (let t = step; t < 5 * TAKT_BEAT; t += step) {
+			const current = pose(t, lane, station);
 			const currentScale = scaleOf(current);
 			const previousScale = scaleOf(previous);
 			assert.ok(
@@ -371,7 +405,7 @@ test("hero: the lane wraps by scaling down and back up, never by a full-size jum
 			if (Math.min(currentScale, previousScale) > 0.05) {
 				assert.ok(
 					Math.abs(current.x - previous.x) < 0.2,
-					`a visible block must never teleport: block ${station} jumped ${(current.x - previous.x).toFixed(3)} at t=${t.toFixed(3)} with scale ${currentScale.toFixed(3)}`,
+					`a visible block must never teleport: lane ${lane} block ${station} jumped ${(current.x - previous.x).toFixed(3)} at t=${t.toFixed(3)} with scale ${currentScale.toFixed(3)}`,
 				);
 			}
 			previous = current;
@@ -428,11 +462,90 @@ test("hero: all three lanes carry blocks, on offset beat phases", () => {
 		staggered,
 		"lanes must run on offset phases; at some point in the beat all three lanes are at different x",
 	);
-	// The offsets are fixed, not drifting: the pattern repeats every beat.
+	// The offsets are fixed and the loop does not drift. Sampled away from beat
+	// boundaries: exactly on one, `3*BEAT` and `7*BEAT` are different floats and
+	// land on opposite sides of the same instant, which is not observable.
+	const STEADY = 3 * TAKT_BEAT; // past the start-up park of the last lane
 	for (const lane of [0, 1, 2]) {
+		for (const station of [0, 1, 2, 3]) {
+			for (const offset of [0.137, 0.613, 1.271, 1.907, 2.213]) {
+				const before = pose(STEADY + offset, lane, station);
+				const after = pose(STEADY + offset + 4 * TAKT_BEAT, lane, station);
+				assert.ok(
+					near(before.x, after.x, 1e-9) &&
+						near(scaleOf(before), scaleOf(after), 1e-9),
+					`lane ${lane} block ${station} must repeat every four beats, x ${before.x} -> ${after.x} at offset ${offset}`,
+				);
+			}
+		}
+	}
+	// Steady state: every lane still fills every station, beat after beat.
+	for (const lane of [0, 1, 2]) {
+		for (let beat = 3; beat < 12; beat += 1) {
+			const t = beat * TAKT_BEAT + lane * (TAKT_BEAT / 3) + 0.1 * TAKT_BEAT;
+			const poses = [0, 1, 2, 3].map((station) => pose(t, lane, station));
+			assert.deepEqual(
+				poses.map((entry) => entry.x).sort((a, b) => a - b),
+				[...STATION_X].sort((a, b) => a - b),
+				`lane ${lane} beat ${beat}: every station must be occupied exactly once`,
+			);
+			for (const entry of poses) {
+				assert.ok(
+					near(scaleOf(entry), 1, 1e-9),
+					`lane ${lane} beat ${beat}: a dwelling block is full size`,
+				);
+			}
+		}
+	}
+});
+
+test("hero: elapsed 0 parks every lane on its stations, never mid-step", () => {
+	const { pose, signal } = helpers;
+	// A lane offset backwards in time must be clamped, not wrapped into a
+	// previous beat: at t=0 nothing is part-way between stations or scaled away.
+	for (const lane of [0, 1, 2]) {
+		for (const station of [0, 1, 2, 3]) {
+			const parked = pose(0, lane, station);
+			assert.ok(
+				near(parked.x, STATION_X[station], 1e-9),
+				`at elapsed 0 lane ${lane} block ${station} must sit on station ${station} (x=${STATION_X[station]}), got ${parked.x}; a negative lane time wrapped into the previous beat`,
+			);
+			assert.ok(
+				near(scaleOf(parked), 1, 1e-9),
+				`at elapsed 0 lane ${lane} block ${station} must be full size, got scale ${scaleOf(parked)}`,
+			);
+		}
 		assert.ok(
-			near(pose(0.31, lane, 0).x, pose(0.31 + 4 * TAKT_BEAT, lane, 0).x, 1e-6),
-			`lane ${lane} must repeat exactly every takt beat`,
+			signal(0, lane) < 0.5,
+			`at elapsed 0 lane ${lane} is dwelling, so its signal must be dim, got ${signal(0, lane)}`,
+		);
+	}
+	assert.ok(
+		/Math\.max\(\s*0,/.test(source),
+		"the lane time is clamped at zero so an offset lane cannot start mid-beat",
+	);
+
+	// Each lane leaves the park later than the one before it, and none of them
+	// jumps when it un-parks.
+	const firstMove = [0, 1, 2].map((lane) => {
+		for (let t = 0.0005; t < 6; t += 0.0005) {
+			if (!near(pose(t, lane, 0).x, STATION_X[0], 1e-12)) return t;
+		}
+		return Number.POSITIVE_INFINITY;
+	});
+	for (const [lane, moved] of firstMove.entries()) {
+		assert.ok(
+			Number.isFinite(moved),
+			`lane ${lane} must eventually start moving, it stayed parked`,
+		);
+		assert.ok(
+			moved > 0.2,
+			`lane ${lane} must hold its parked pose at start-up, it moved at ${moved}s`,
+		);
+		if (lane === 0) continue;
+		assert.ok(
+			moved > firstMove[lane - 1] + 0.5,
+			`lane ${lane} must start later than lane ${lane - 1} (${moved} vs ${firstMove[lane - 1]})`,
 		);
 	}
 });
@@ -484,11 +597,11 @@ test("hero: each lane owns its own signal uniform, updated from the loop", () =>
 	}
 
 	assert.ok(
-		new RegExp(`\\.value = ${helpers.signalName}\\(`).test(animateSource),
-		`the animation loop must write each lane's uniform via ${helpers.signalName}(): ${animateSource.slice(0, 600)}`,
+		new RegExp(`\\.value = ${helpers.signalName}\\(`).test(applier.body),
+		`the pose applier must write each lane's uniform via ${helpers.signalName}(): ${applier.body.slice(0, 600)}`,
 	);
 	assert.ok(
-		/for \([^)]*\)\s*\{[^}]*\.value =|\.entries\(\)/.test(animateSource),
+		/for \([^)]*\)\s*\{[^}]*\.value =|\.entries\(\)/.test(applier.body),
 		"every lane uniform is updated, not just the first",
 	);
 });
@@ -549,7 +662,7 @@ test("hero: a carriage rides the overhead beam", () => {
 		`the overhead beam plus a carriage must both sit high in the scene, found ${JSON.stringify(placements)}`,
 	);
 	const animated = placements.filter((entry) =>
-		new RegExp(`${entry.name}\\.position\\.x\\s*=`).test(animateSource),
+		new RegExp(`${entry.name}\\.position\\.x\\s*=`).test(applier.body),
 	);
 	assert.equal(
 		animated.length,
@@ -564,7 +677,7 @@ test("hero: a carriage rides the overhead beam", () => {
 	assert.ok(
 		new RegExp(
 			`${animated[0].name}\\.position\\.x = ${helpers.gantryName}\\(`,
-		).test(animateSource),
+		).test(applier.body),
 		`the carriage x must come from the pure ${helpers.gantryName}(elapsed) helper`,
 	);
 	// The carriage geometry and its material are owned by the disposer.
@@ -737,6 +850,55 @@ test("hero: reduced motion freezes the scene in place, it does not reset it", ()
 	assert.ok(
 		/Math\.min\(/.test(animateSource) && /previous/.test(animateSource),
 		"the per-frame delta is clamped, so a background tab cannot fast-forward the takt",
+	);
+});
+
+test("hero: a static frame paints the same pose the loop would, at the same clock", () => {
+	// If the static paint and the loop used different code, or the static paint
+	// rendered a scene still holding its build-time pose, toggling reduced
+	// motion would teleport the factory.
+	assert.ok(
+		applier.name !== null,
+		"pose application must be a named function so the loop and the static paint can share it",
+	);
+	const callsApplier = new RegExp(`\\b${applier.name}\\(`);
+	const withClock = new RegExp(`\\b${applier.name}\\(\\s*\\w+\\.elapsed\\s*\\)`);
+
+	const staticFrame = braceBlock(
+		source,
+		source.indexOf("function renderStaticFrame"),
+	);
+	assert.ok(
+		callsApplier.test(staticFrame),
+		`renderStaticFrame must apply the pose through ${applier.name}(): ${staticFrame}`,
+	);
+	assert.ok(
+		withClock.test(staticFrame),
+		`renderStaticFrame must pose at the frozen clock, not a literal: ${staticFrame}`,
+	);
+	assert.ok(
+		staticFrame.indexOf(`${applier.name}(`) <
+			staticFrame.indexOf(".render("),
+		"the pose must be applied before the frame is rendered, not after",
+	);
+
+	// The very same function, driven by the very same clock, in the loop.
+	assert.ok(
+		callsApplier.test(guardedBranch) && withClock.test(guardedBranch),
+		`the render loop must pose through ${applier.name}(clock.elapsed) too: ${guardedBranch}`,
+	);
+
+	// And the first paint is posed before the reduced-motion branch is taken,
+	// so a reduced-motion visitor never sees the unposed build-time scene.
+	const animateAt = source.indexOf("animate = () => {");
+	const branchAt = source.indexOf("if (reduceMotion) {", animateAt);
+	assert.notEqual(branchAt, -1, "the first paint branches on reduced motion");
+	// Strictly between the end of the loop definition and the branch, so a call
+	// sitting inside the loop body cannot satisfy this.
+	const preamble = source.slice(animateAt + animateSource.length, branchAt);
+	assert.ok(
+		withClock.test(preamble),
+		`the initial paint must call ${applier.name}(clock.elapsed) after the loop is defined and before branching on reduced motion, got: ${JSON.stringify(preamble)}`,
 	);
 });
 
