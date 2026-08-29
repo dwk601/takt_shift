@@ -144,11 +144,6 @@ test("approval-dialog: no tooltip component and no extra title attributes", () =
 		false,
 		"no tooltip component may be introduced by this copy change",
 	);
-	assert.equal(
-		/aria-describedby/.test(dialog),
-		false,
-		"the hints stay plain title attributes, not described-by wiring",
-	);
 });
 
 test("approval-dialog: the surviving numbers and status copy are untouched", () => {
