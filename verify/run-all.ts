@@ -26,5 +26,6 @@ await import("./visual-metrics.verify");
 await import("./theme-css.verify");
 await import("./theme-ui.verify");
 await import("./coolify-ops.verify");
+await import("./strip-copy-revisions.verify");
 
 summary();
