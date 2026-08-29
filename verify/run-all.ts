@@ -33,5 +33,6 @@ await import("./strip-copy-comparison.verify");
 await import("./strip-copy-approval.verify");
 await import("./strip-copy-scenario-board.verify");
 await import("./strip-copy-scenario-list.verify");
+await import("./strip-copy-revisions.verify");
 
 summary();

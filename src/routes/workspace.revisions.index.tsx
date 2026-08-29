@@ -18,19 +18,23 @@ function Revisions() {
 				<p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">
 					TAKT / SHIFT
 				</p>
-				<h1 className="mt-3 text-[clamp(2.25rem,4vw,3.25rem)] font-semibold leading-[1.08] tracking-[-0.02em] text-fg">
+				<h1
+					className="mt-3 text-[clamp(2.25rem,4vw,3.25rem)] font-semibold leading-[1.08] tracking-[-0.02em] text-fg"
+					title="Review the committed schedule history without changing the active scenario or baseline."
+				>
 					Committed revisions
 				</h1>
-				<p className="mt-4 max-w-2xl text-sm leading-6 text-fg-muted">
-					Review the committed schedule history without changing the active
-					scenario or baseline.
-				</p>
 			</header>
 
 			<section className="mt-8">
 				<div className="flex flex-wrap items-end justify-between gap-3">
 					<div>
-						<h2 className="text-xl font-semibold text-fg">Revision history</h2>
+						<h2
+							className="text-xl font-semibold text-fg"
+							title={`History keeps the newest ${MAX_REVISIONS} committed revisions.`}
+						>
+							Revision history
+						</h2>
 						<p className="mt-1 text-sm text-fg-muted">
 							<span className="font-mono tabular-nums">{revisions.length}</span>{" "}
 							retained revisions
@@ -100,9 +104,6 @@ function Revisions() {
 						);
 					})}
 				</ul>
-				<p className="mt-4 text-xs text-fg-muted">
-					History keeps the newest {MAX_REVISIONS} committed revisions.
-				</p>
 			</section>
 		</main>
 	);

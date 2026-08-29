@@ -37,13 +37,12 @@ function RevisionDetail() {
 						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">
 							TAKT / SHIFT
 						</p>
-						<h1 className="mt-3 text-[clamp(2.25rem,4vw,3.25rem)] font-semibold leading-[1.08] tracking-[-0.02em] text-fg">
+						<h1
+							className="mt-3 text-[clamp(2.25rem,4vw,3.25rem)] font-semibold leading-[1.08] tracking-[-0.02em] text-fg"
+							title={`Read-only view of the schedule committed at revision ${revision.number}.`}
+						>
 							Committed revision {revision.number}
 						</h1>
-						<p className="mt-4 max-w-2xl text-sm leading-6 text-fg-muted">
-							Read-only view of the schedule committed at revision{" "}
-							<span className="font-mono tabular-nums">{revision.number}</span>.
-						</p>
 					</div>
 					{revision.number === state.revision && (
 						<span className="rounded-sm border border-ok/40 bg-ok/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-ok">
