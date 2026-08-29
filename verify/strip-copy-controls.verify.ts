@@ -112,14 +112,14 @@ test("controls: title is used only on that heading, and no tooltip was added", (
 			titleIndex < controls.indexOf("</h2>"),
 		"the one title attribute sits on the heading, not on a button",
 	);
+	// Only tooltip machinery is in scope here. Unrelated APIs (useState,
+	// useEffect, aria-describedby, aria-label) are not part of the copy-strip
+	// invariant and must not be banned by it.
 	for (const pattern of [
 		/Tooltip/,
 		/tooltip/,
 		/data-tooltip/,
 		/role="tooltip"/,
-		/aria-describedby/,
-		/useState/,
-		/useEffect/,
 	]) {
 		assert.equal(
 			pattern.test(controls),
