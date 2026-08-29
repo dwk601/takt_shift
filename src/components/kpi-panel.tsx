@@ -29,12 +29,7 @@ export function KpiPanel({ schedule, catalog }: KpiPanelProps) {
 	const kpis = computeKpis(schedule, catalog);
 	return (
 		<section className="font-sans text-fg">
-			<div className="flex items-end justify-between gap-4">
-				<h2 className="text-xl font-semibold">Operating KPIs</h2>
-				<p className="text-right text-xs text-fg-muted">
-					Integer minutes · calculated live
-				</p>
-			</div>
+			<h2 className="text-xl font-semibold">Operating KPIs</h2>
 			<div className="mt-5 grid grid-cols-1 divide-y divide-line border-y border-line md:grid-cols-5 md:divide-x md:divide-y-0">
 				<KpiMetric label="Makespan" value={kpis.makespanMinutes} suffix="min" />
 				<KpiMetric label="Overtime" value={kpis.overtimeMinutes} suffix="min" />
