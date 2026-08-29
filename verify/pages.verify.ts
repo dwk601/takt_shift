@@ -199,6 +199,133 @@ test("routes: the landing uses the session for presentation only", () => {
 	);
 });
 
+test("routes: the landing CTA waits for the session instead of guessing", () => {
+	const source = read("src/routes/index.tsx");
+	assert.ok(
+		/const\s*\{[^}]*\bisPending\b[^}]*\}\s*=\s*authClient\.useSession\(\)/.test(
+			source,
+		),
+		"the landing reads isPending from the session, so it never guesses a destination",
+	);
+	const pendingStart = source.indexOf("{isPending ? (");
+	assert.ok(
+		pendingStart >= 0,
+		"the pending state is the first arm of the call to action",
+	);
+	const pending = source.slice(
+		pendingStart,
+		source.indexOf(") : session ? (", pendingStart),
+	);
+	assert.ok(
+		/\bdisabled\b/.test(pending),
+		`the pending control must be disabled, got: ${pending.trim()}`,
+	);
+	assert.equal(
+		/\bto=|\bhref=/.test(pending),
+		false,
+		`an unresolved session must not offer a destination yet, got: ${pending.trim()}`,
+	);
+	// The resolved arms are still the only navigation, and still presentation.
+	const resolved = source.slice(source.indexOf(") : session ? (", pendingStart));
+	assert.ok(
+		/to="\/workspace"/.test(resolved),
+		"a resolved signed-in session offers /workspace",
+	);
+	assert.ok(
+		/href="\/sign-in"/.test(resolved),
+		"a resolved signed-out session offers /sign-in",
+	);
+	assert.equal(
+		/redirect\(|navigate\(/.test(source),
+		false,
+		"the landing renders a choice; it must not redirect off a client session",
+	);
+});
+
+test("landing: the hero scene freezes when reduced motion is requested", () => {
+	const source = read("src/components/landing/hero-scene.tsx");
+	assert.ok(
+		/window\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)/.test(source),
+		"the hero must ask for prefers-reduced-motion before it animates",
+	);
+	assert.ok(
+		/reduceMotion = \w+\.matches/.test(source),
+		"the initial preference is read off the media query, never assumed",
+	);
+	assert.ok(
+		/addEventListener\("change",\s*handleMotionPreference\)/.test(source),
+		"a preference flipped after mount must be observed",
+	);
+	assert.ok(
+		/removeEventListener\("change",\s*handleMotionPreference\)/.test(source),
+		"the media-query listener is removed on unmount",
+	);
+
+	// The loop is only ever started through a guard that refuses reduced motion.
+	const loopArguments = [
+		...source.matchAll(/setAnimationLoop\(\s*([^)]*?)\s*\)/g),
+	].map((match) => match[1]);
+	assert.ok(loopArguments.length > 0, "the hero drives a render loop");
+	assert.deepEqual(
+		loopArguments.filter((argument) => argument !== "null"),
+		["currentAnimation"],
+		`the loop may only be started from the guarded helper, got ${loopArguments.join(", ")}`,
+	);
+	const startAnimation = source.slice(
+		source.indexOf("function startAnimation"),
+		source.indexOf("function handleResize"),
+	);
+	assert.ok(
+		/reduceMotion/.test(startAnimation) &&
+			/setAnimationLoop\(currentAnimation\)/.test(startAnimation),
+		`startAnimation must refuse to run under reduced motion: ${startAnimation.trim()}`,
+	);
+	assert.ok(
+		/setAnimationLoop\(null\)/.test(
+			source.slice(source.indexOf("function stopAnimation")),
+		),
+		"stopAnimation clears the animation loop",
+	);
+
+	// Flipping the preference on stops the loop and leaves a painted static frame.
+	const onPreferenceChange = source.slice(
+		source.indexOf("function handleMotionPreference"),
+		source.indexOf("function addDisposable"),
+	);
+	assert.ok(
+		/renderStaticFrame\(\)/.test(onPreferenceChange) &&
+			/stopAnimation\(\)/.test(onPreferenceChange),
+		`turning reduced motion on must paint one frame and stop: ${onPreferenceChange.trim()}`,
+	);
+	assert.ok(
+		/startAnimation\(\)/.test(onPreferenceChange),
+		"turning reduced motion off again must restart the loop",
+	);
+	assert.ok(
+		/if \(reduceMotion\) \{\s*renderStaticFrame\(\);\s*\w+\.setAnimationLoop\(null\);/.test(
+			source,
+		),
+		"the first paint under reduced motion is a single static frame with no loop",
+	);
+
+	// A self-animating node graph would keep moving with the loop stopped, and
+	// stopping the loop cannot freeze it. Motion must be driven from the loop.
+	assert.equal(
+		/TSL\.time\b|timerLocal|oscSine|oscSawtooth|oscTriangle/.test(source),
+		false,
+		"TSL time nodes ignore prefers-reduced-motion; drive motion from the render loop",
+	);
+	assert.ok(
+		/TSL\.uniform\(/.test(source),
+		"time-varying shader inputs are uniforms the loop owns, not self-driving nodes",
+	);
+	const animate = source.slice(source.indexOf("animate = () => {"));
+	assert.ok(
+		/if \(!reduceMotion\)/.test(animate),
+		"even a running loop must skip the motion integration under reduced motion",
+	);
+});
+
 test("routes: sign-in lands the user on /workspace", () => {
 	const source = read("src/routes/sign-in.$.tsx");
 	const targets = [...source.matchAll(/navigate\(\{\s*to:\s*"([^"]+)"/g)].map(

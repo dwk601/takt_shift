@@ -69,6 +69,19 @@ function openTag(source: string, name: string): string {
 	throw new Error(`unterminated <${name}> tag`);
 }
 
+/** Every opening tag of `<name ...>`, in source order. */
+function openTags(source: string, name: string): string[] {
+	const tags: string[] = [];
+	let cursor = 0;
+	for (;;) {
+		const start = source.indexOf(`<${name}`, cursor);
+		if (start < 0) return tags;
+		const tag = openTag(source.slice(start), name);
+		tags.push(tag);
+		cursor = start + tag.length;
+	}
+}
+
 /** Byte span of the outermost `<main ...>` ... `</main>` element. */
 function mainSpan(source: string): { inner: string; after: string } {
 	const openStart = source.indexOf("<main");
@@ -988,21 +1001,31 @@ test("status: the fallback pages paint from tokens, never from raw colours", () 
 	);
 });
 
-test("status: the fallback offers a router Link to the workspace from a main landmark", () => {
+test("status: the fallback offers router Links to / and /workspace from a main landmark", () => {
 	const source = read(appStatusPath);
 	assert.ok(
 		/import\s*\{\s*Link\s*\}\s*from\s*"@tanstack\/react-router"/.test(source),
 		"the way home must be a router Link, not a full document reload",
 	);
-	const link = openTag(source, "Link");
-	assert.ok(
-		/to="\/workspace"/.test(link),
-		`the fallback must link back to /workspace, got: ${link.trim()}`,
+	const links = openTags(source, "Link");
+	assert.deepEqual(
+		links.map((tag) => tag.match(/to="([^"]+)"/)?.[1]),
+		["/", "/workspace"],
+		`the fallback must offer the public landing and the workspace, got: ${links
+			.map((tag) => tag.trim())
+			.join(" | ")}`,
 	);
-	assert.ok(
-		/focus-visible:ring/.test(link),
-		"the only control on the page must keep a visible focus ring",
-	);
+	for (const link of links) {
+		assert.ok(
+			/focus-visible:ring/.test(link),
+			`every control on the page must keep a visible focus ring: ${link.trim()}`,
+		);
+		assert.equal(
+			/<a\s/.test(link),
+			false,
+			"the fallback navigates through the router, never a bare anchor",
+		);
+	}
 	assert.ok(
 		/<main\b/.test(source),
 		"the fallback must still expose a main landmark",

@@ -51,6 +51,19 @@ function openTag(source: string, name: string): string {
 	throw new Error(`unterminated <${name}> tag`);
 }
 
+/** Every opening tag of `<name ...>`, in source order. */
+function openTags(source: string, name: string): string[] {
+	const tags: string[] = [];
+	let cursor = 0;
+	for (;;) {
+		const start = source.indexOf(`<${name}`, cursor);
+		if (start < 0) return tags;
+		const tag = openTag(source.slice(start), name);
+		tags.push(tag);
+		cursor = start + tag.length;
+	}
+}
+
 /** Balanced span starting at `open`, e.g. `[ ... ]` or `{ ... }`. */
 function balanced(source: string, open: number, pair: "[]" | "{}"): string {
 	let depth = 0;
@@ -694,7 +707,7 @@ test("fallback: createRootRoute wires notFoundComponent and errorComponent", () 
 	);
 });
 
-test("fallback: the shared status UI is token-driven and links back to /workspace", () => {
+test("fallback: the shared status UI is token-driven and links to / and /workspace", () => {
 	const source = read(appStatusPath);
 	for (const token of ["bg-canvas", "text-fg", "border-line"]) {
 		assert.ok(
@@ -706,14 +719,33 @@ test("fallback: the shared status UI is token-driven and links back to /workspac
 		/import\s*\{\s*Link\s*\}\s*from\s*"@tanstack\/react-router"/.test(source),
 		"the way home must be a router Link, not a full page reload",
 	);
-	const link = openTag(source, "Link");
-	assert.ok(
-		/to="\/workspace"/.test(link),
-		`the fallback must offer a link to /workspace, got: ${link.trim()}`,
+	const links = openTags(source, "Link");
+	assert.deepEqual(
+		links.map((tag) => tag.match(/to="([^"]+)"/)?.[1]),
+		["/", "/workspace"],
+		`the fallback must offer both the public landing and the workspace, got: ${links
+			.map((tag) => tag.trim())
+			.join(" | ")}`,
 	);
 	assert.ok(
 		/<main\b/.test(source),
 		"the fallback must still expose a main landmark",
+	);
+});
+
+test("fallback: the two ways out are one wrapped group, not stacked blocks", () => {
+	const source = read(appStatusPath);
+	const group = openTag(source.slice(source.indexOf("<div")), "div");
+	assert.ok(
+		/flex/.test(group) && /flex-wrap/.test(group) && /gap-/.test(group),
+		`the two fallback links share one wrapping flex row, got: ${group.trim()}`,
+	);
+	assert.deepEqual(
+		[...source.matchAll(/rounded-(?:full|xl|2xl|3xl)/g)].map(
+			(match) => match[0],
+		),
+		[],
+		"the second control must not arrive as a pill or an oversized radius",
 	);
 });
 
