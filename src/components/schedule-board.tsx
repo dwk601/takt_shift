@@ -1,9 +1,9 @@
 import { Lock } from "lucide-react";
-import { factoryFixture } from "../domain/fixture";
-import type { Placement, Schedule } from "../domain/types";
+import type { FactoryCatalog, Placement, Schedule } from "../domain/types";
 
 interface ScheduleBoardProps {
 	schedule: Schedule;
+	catalog: FactoryCatalog;
 	emptyNote?: string;
 }
 
@@ -16,7 +16,11 @@ function comparePlacements(left: Placement, right: Placement): number {
 	return left.endMinute - right.endMinute;
 }
 
-export function ScheduleBoard({ schedule, emptyNote }: ScheduleBoardProps) {
+export function ScheduleBoard({
+	schedule,
+	catalog,
+	emptyNote,
+}: ScheduleBoardProps) {
 	return (
 		<section className="border-t border-line pt-6">
 			<div className="flex flex-wrap items-end justify-between gap-4">
@@ -34,7 +38,7 @@ export function ScheduleBoard({ schedule, emptyNote }: ScheduleBoardProps) {
 			)}
 
 			<div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-3">
-				{factoryFixture.machines.map((machine) => {
+				{catalog.machines.map((machine) => {
 					const sequence = schedule.placements
 						.filter((placement) => placement.machineId === machine.id)
 						.slice()
@@ -61,7 +65,7 @@ export function ScheduleBoard({ schedule, emptyNote }: ScheduleBoardProps) {
 							{sequence.length > 0 ? (
 								<ol>
 									{sequence.map((placement, index) => {
-										const order = factoryFixture.orders.find(
+										const order = catalog.orders.find(
 											(candidate) => candidate.id === placement.orderId,
 										);
 										return (

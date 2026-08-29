@@ -1,4 +1,5 @@
 import type {
+	FactoryCatalog,
 	Machine,
 	Order,
 	Revision,
@@ -194,11 +195,13 @@ const sourceFixture = {
 export const FACTORY_FIXTURE = deepFreeze(sourceFixture);
 export const factoryFixture = FACTORY_FIXTURE;
 export const fixture = FACTORY_FIXTURE;
-export const machines = FACTORY_FIXTURE.machines;
-export const orders = FACTORY_FIXTURE.orders;
-export const calendar = FACTORY_FIXTURE.calendar;
 export const baselineRevision = FACTORY_FIXTURE.baseline;
 export const baselineSchedule = FACTORY_FIXTURE.baseline.schedule;
+export const SEED_CATALOG = deepFreeze({
+	machines: FACTORY_FIXTURE.machines,
+	orders: FACTORY_FIXTURE.orders,
+	calendar: FACTORY_FIXTURE.calendar,
+});
 
 function cloneJson<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
@@ -206,6 +209,10 @@ function cloneJson<T>(value: T): T {
 
 export function cloneSchedule(schedule: Schedule): Schedule {
 	return cloneJson(schedule);
+}
+
+export function cloneCatalog(catalog: FactoryCatalog): FactoryCatalog {
+	return cloneJson(catalog);
 }
 
 function cloneRevision(revision: Revision): Revision {
@@ -218,6 +225,7 @@ function cloneRevision(revision: Revision): Revision {
 export function createInitialState(): SandboxState {
 	const baseline = cloneRevision(FACTORY_FIXTURE.baseline);
 	return {
+		catalog: cloneCatalog(SEED_CATALOG),
 		status: "committed",
 		revision: baseline.number,
 		committed: cloneRevision(baseline),

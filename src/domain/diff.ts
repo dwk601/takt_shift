@@ -1,7 +1,12 @@
-import { FACTORY_FIXTURE } from "./fixture";
 import { computeKpis } from "./kpi";
-import type { Placement, Revision, Scenario, Violation } from "./types";
-import { validateFixtureSchedule } from "./validation";
+import type {
+	FactoryCatalog,
+	Placement,
+	Revision,
+	Scenario,
+	Violation,
+} from "./types";
+import { validateCatalogSchedule } from "./validation";
 
 export interface KpiDelta {
 	before: number;
@@ -119,12 +124,14 @@ function positionChanged(left: OrderPosition, right: OrderPosition): boolean {
 export function diffAgainstBaseline(
 	scenario: Scenario,
 	baselineRevision: Revision,
+	catalog: FactoryCatalog,
 ): ScheduleDiff {
-	const beforeKpis = computeKpis(baselineRevision.schedule);
-	const afterKpis = computeKpis(scenario.schedule);
-	const violations = validateFixtureSchedule(
+	const beforeKpis = computeKpis(baselineRevision.schedule, catalog);
+	const afterKpis = computeKpis(scenario.schedule, catalog);
+	const violations = validateCatalogSchedule(
 		scenario.schedule,
 		baselineRevision.schedule,
+		catalog,
 	);
 	const baselinePlacements = baselineRevision.schedule.placements;
 	const scenarioPlacements = scenario.schedule.placements;
@@ -164,9 +171,7 @@ export function diffAgainstBaseline(
 		}
 		changes.push({ orderId, kind, from, to });
 
-		const order = FACTORY_FIXTURE.orders.find(
-			(candidate) => candidate.id === orderId,
-		);
+		const order = catalog.orders.find((candidate) => candidate.id === orderId);
 		if (order?.protected) {
 			addViolationOnce(violations, {
 				code: "PROTECTED_ORDER_MOVED",

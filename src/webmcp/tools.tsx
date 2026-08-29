@@ -1,7 +1,6 @@
 import { useWebMCP } from "@mcp-b/react-webmcp";
 import { useEffect, useState } from "react";
 import { diffAgainstBaseline } from "../domain/diff";
-import { factoryFixture } from "../domain/fixture";
 import { computeKpis } from "../domain/kpi";
 import { activeScenario, asScenario, isStale } from "../domain/selectors";
 import {
@@ -158,27 +157,22 @@ function currentScenario(state: SandboxState): Scenario {
 	return activeScenario(state) ?? asScenario(state.committed, state.revision);
 }
 
-function AlwaysTools() {
-	useWebMCP({
-		name: "list_factory",
-		description:
-			"Read the static synthetic factory catalog. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
-		inputSchema: emptyInputSchema,
-		execute: () =>
-			serialize({
-				factory: {
-					machines: factoryFixture.machines,
-					orders: factoryFixture.orders,
-					calendar: factoryFixture.calendar,
-				},
-			}),
-	});
-
-	return null;
-}
-
 function AuthenticatedReadTools() {
 	const { getState } = useScenarioStore();
+
+	useWebMCP(
+		{
+			name: "list_factory",
+			description:
+				"Read the current factory catalog for this sandbox. Protected orders cannot move. Overtime is capped at 360 minutes. Requesting review is not committing.",
+			inputSchema: emptyInputSchema,
+			execute: () => {
+				const state = getState();
+				return serialize({ factory: state.catalog });
+			},
+		},
+		[getState],
+	);
 
 	useWebMCP(
 		{
@@ -210,10 +204,14 @@ function AuthenticatedReadTools() {
 			execute: () => {
 				const state = getState();
 				const scenario = currentScenario(state);
-				const comparison = diffAgainstBaseline(scenario, state.committed);
+				const comparison = diffAgainstBaseline(
+					scenario,
+					state.committed,
+					state.catalog,
+				);
 				return serialize({
 					baselineRevision: state.committed.number,
-					currentKpis: computeKpis(scenario.schedule),
+					currentKpis: computeKpis(scenario.schedule, state.catalog),
 					comparison,
 				});
 			},
@@ -261,7 +259,7 @@ function AuthenticatedReadTools() {
 						.map((revision) => ({
 							number: revision.number,
 							current: revision.number === state.revision,
-							kpis: computeKpis(revision.schedule),
+							kpis: computeKpis(revision.schedule, state.catalog),
 						})),
 					retention: `Only the newest ${MAX_REVISIONS} committed revisions are retained.`,
 				});
@@ -445,12 +443,6 @@ function useMcpRuntimeReady(): boolean {
 	}, []);
 
 	return ready;
-}
-
-export function WebMcpBootstrap() {
-	const ready = useMcpRuntimeReady();
-	if (!ready) return null;
-	return <AlwaysTools />;
 }
 
 export function AuthenticatedWebMcpBootstrap() {

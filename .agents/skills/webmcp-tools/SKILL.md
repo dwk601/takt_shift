@@ -21,7 +21,7 @@ The agent runs in the signed-in user's browser and inherits that Better Auth ses
 ## Registration lifecycle
 
 - Registration runs **only after client hydration** — never during render, module init, or SSR. The route mounts this tree inside `<ClientOnly>`. `@mcp-b/global` is imported dynamically inside an effect, never statically.
-- **The registered tool set depends on scenario status and auth.** Tools that are illegal in the current status are unregistered, not left registered and failing. Signed-out: do not register mutating tools. The reducer still rejects illegal commands (defense in depth) — but the agent should not see a tool it cannot use.
+- **The registered tool set depends on scenario status and auth.** Tools that are illegal in the current status are unregistered, not left registered and failing. Signed-out: do not register the authenticated read or mutating tools, including `list_factory`. The reducer still rejects illegal commands (defense in depth) — but the agent should not see a tool it cannot use.
 - Registration is effectful and must clean up: unregister on unmount and before re-registering, or React StrictMode double-invocation leaves stale duplicates.
 - Tool names are a public contract for the agent. Renaming one is a breaking change: update every registration site in the same edit and don't leave an alias behind.
 

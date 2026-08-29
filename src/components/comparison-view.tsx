@@ -1,10 +1,11 @@
 import { Check } from "lucide-react";
 import { diffAgainstBaseline } from "../domain/diff";
-import type { Revision, Scenario } from "../domain/types";
+import type { FactoryCatalog, Revision, Scenario } from "../domain/types";
 
 interface ComparisonViewProps {
 	scenario: Scenario;
 	baseline: Revision;
+	catalog: FactoryCatalog;
 }
 
 const KPI_LABELS = [
@@ -35,8 +36,12 @@ function deltaTone(key: KpiKey, delta: number): string {
 	return improved ? "text-ok" : "text-danger";
 }
 
-export function ComparisonView({ scenario, baseline }: ComparisonViewProps) {
-	const comparison = diffAgainstBaseline(scenario, baseline);
+export function ComparisonView({
+	scenario,
+	baseline,
+	catalog,
+}: ComparisonViewProps) {
+	const comparison = diffAgainstBaseline(scenario, baseline, catalog);
 
 	return (
 		<section className="font-sans text-fg">

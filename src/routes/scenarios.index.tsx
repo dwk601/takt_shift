@@ -2,7 +2,7 @@ import { ClientOnly, createFileRoute } from "@tanstack/react-router";
 import { ScenarioList } from "../components/scenario-list";
 import { loadSandbox } from "../server/sandbox";
 import { ScenarioProvider } from "../state/scenario-context";
-import { AuthenticatedWebMcpBootstrap, WebMcpBootstrap } from "../webmcp/tools";
+import { AuthenticatedWebMcpBootstrap } from "../webmcp/tools";
 
 export const Route = createFileRoute("/scenarios/")({
 	loader: () => loadSandbox(),
@@ -13,16 +13,11 @@ function Scenarios() {
 	const initialState = Route.useLoaderData();
 
 	return (
-		<>
+		<ScenarioProvider initialState={initialState}>
+			<ScenarioList />
 			<ClientOnly fallback={null}>
-				<WebMcpBootstrap />
+				<AuthenticatedWebMcpBootstrap />
 			</ClientOnly>
-			<ScenarioProvider initialState={initialState}>
-				<ScenarioList />
-				<ClientOnly fallback={null}>
-					<AuthenticatedWebMcpBootstrap />
-				</ClientOnly>
-			</ScenarioProvider>
-		</>
+		</ScenarioProvider>
 	);
 }

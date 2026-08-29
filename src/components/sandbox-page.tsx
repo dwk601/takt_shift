@@ -185,11 +185,16 @@ export function SandboxPage() {
 						)}
 						<ScenarioBoard
 							scenario={scenario}
+							catalog={state.catalog}
 							canEdit={state.status === "draft"}
 							onCommandResult={handleCommandResult}
 						/>
-						<KpiPanel schedule={currentSchedule} />
-						<ComparisonView scenario={scenario} baseline={state.committed} />
+						<KpiPanel catalog={state.catalog} schedule={currentSchedule} />
+						<ComparisonView
+							scenario={scenario}
+							baseline={state.committed}
+							catalog={state.catalog}
+						/>
 					</div>
 				) : (
 					<>

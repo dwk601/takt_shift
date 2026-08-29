@@ -1,5 +1,5 @@
-import { baselineSchedule, FACTORY_FIXTURE } from "./fixture";
 import type {
+	FactoryCatalog,
 	Machine,
 	Order,
 	Placement,
@@ -100,7 +100,7 @@ function pushViolation(violations: Violation[], violation: Violation): void {
 
 export function getProtectedPlacementSnapshot(
 	schedule: Schedule,
-	factoryOrders: readonly Order[] = FACTORY_FIXTURE.orders,
+	orders: readonly Order[],
 ): ProtectedPlacementSnapshot[] {
 	const snapshots: ProtectedPlacementSnapshot[] = [];
 	if (!schedule || !Array.isArray(schedule.placements)) return snapshots;
@@ -109,7 +109,7 @@ export function getProtectedPlacementSnapshot(
 	for (const machineId of machineIds) {
 		const sequence = sequenceForMachine(schedule, machineId);
 		for (const [sequenceIndex, placement] of sequence.entries()) {
-			const order = findOrder(factoryOrders, placement.orderId);
+			const order = findOrder(orders, placement.orderId);
 			if (order?.protected) {
 				snapshots.push({
 					orderId: placement.orderId,
@@ -126,35 +126,19 @@ export function getProtectedPlacementSnapshot(
 	);
 }
 
-export function createFixtureValidationContext(
-	protectedReference: ProtectedPlacementReference = baselineSchedule,
+export function createValidationContext(
+	protectedReference: ProtectedPlacementReference,
+	catalog: FactoryCatalog,
 ): ScheduleValidationContext {
 	const protectedPlacements = isProtectedPlacementSnapshotList(
 		protectedReference,
 	)
 		? protectedReference
-		: getProtectedPlacementSnapshot(protectedReference, FACTORY_FIXTURE.orders);
+		: getProtectedPlacementSnapshot(protectedReference, catalog.orders);
 	return {
-		orders: FACTORY_FIXTURE.orders,
-		machines: FACTORY_FIXTURE.machines,
-		calendar: FACTORY_FIXTURE.calendar,
-		protectedPlacements,
-	};
-}
-
-function resolveContext(
-	context?: ScheduleValidationContext,
-): ScheduleValidationContext {
-	const fallback = createFixtureValidationContext();
-	if (!context) return fallback;
-
-	const protectedPlacements =
-		context.protectedPlacements ?? fallback.protectedPlacements;
-
-	return {
-		orders: context.orders ?? fallback.orders,
-		machines: context.machines ?? fallback.machines,
-		calendar: context.calendar ?? fallback.calendar,
+		orders: catalog.orders,
+		machines: catalog.machines,
+		calendar: catalog.calendar,
 		protectedPlacements,
 	};
 }
@@ -180,7 +164,7 @@ function validateScheduleInternal(
 				code: "UNKNOWN_ORDER",
 				orderId: placement.orderId,
 				machineId: placement.machineId,
-				message: `Order ${placement.orderId} is not in the factory fixture.`,
+				message: `Order ${placement.orderId} is not in the factory catalog.`,
 			});
 		}
 		if (!machine) {
@@ -188,7 +172,7 @@ function validateScheduleInternal(
 				code: "UNKNOWN_MACHINE",
 				orderId: placement.orderId,
 				machineId: placement.machineId,
-				message: `Machine ${placement.machineId} is not in the factory fixture.`,
+				message: `Machine ${placement.machineId} is not in the factory catalog.`,
 			});
 		}
 		if (
@@ -274,27 +258,28 @@ function validateScheduleInternal(
 
 export function validateSchedule(
 	schedule: Schedule,
-	context?: ScheduleValidationContext,
+	context: ScheduleValidationContext,
 ): Violation[] {
 	try {
-		return validateScheduleInternal(schedule, resolveContext(context));
+		return validateScheduleInternal(schedule, context);
 	} catch {
 		return [
 			{
 				code: "UNKNOWN_ORDER",
 				message:
-					"The schedule could not be validated against the factory fixture.",
+					"The schedule could not be validated against the factory catalog.",
 			},
 		];
 	}
 }
 
-export function validateFixtureSchedule(
+export function validateCatalogSchedule(
 	schedule: Schedule,
-	protectedReference: ProtectedPlacementReference = baselineSchedule,
+	protectedReference: ProtectedPlacementReference,
+	catalog: FactoryCatalog,
 ): Violation[] {
 	return validateSchedule(
 		schedule,
-		createFixtureValidationContext(protectedReference),
+		createValidationContext(protectedReference, catalog),
 	);
 }

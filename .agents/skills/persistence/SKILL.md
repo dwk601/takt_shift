@@ -51,15 +51,18 @@ Host is a Coolify-managed Ubuntu box. **One application resource, plus a persist
 
 ## What is stored
 
-One row per session user id. The factory catalog is **not** in the database.
+One row per session user id. The factory catalog is stored as JSON on that user's row, validated on load (including that `DOT-104` remains protected), seeded from the frozen fixture, and rewritten from that fixture on reset.
 
 ```
 sandboxes
-  user_id          text primary key   -- getSessionUserId(), never from the client
-  status           text not null      -- committed | draft | in_review
-  revision         integer not null
-  committed_json   text not null      -- Revision
-  scenario_json    text               -- Scenario | null
+  user_id            text primary key   -- getSessionUserId(), never from the client
+  status             text not null      -- committed | draft | in_review
+  revision           integer not null
+  catalog_json       text not null      -- FactoryCatalog
+  committed_json     text not null      -- Revision
+  revisions_json     text not null      -- Revision[]
+  scenarios_json     text not null      -- Scenario[]
+  active_scenario_id text               -- string | null
 ```
 
 Optional audit columns (`updated_at`) may exist on the row. They must never be read back into `SandboxState` or the reducer.
@@ -95,7 +98,7 @@ Read path (loader / `get_scenario` hydration): `getSessionUserId()` → load-or-
 
 ## Pitfalls
 
-- Storing the factory catalog in tables, then drifting from `FACTORY_FIXTURE`.
+- Treating `catalog_json` as trusted input without validating its shape and protected `DOT-104` flag before the reducer uses it.
 - Using `Date.now()` inside seed in a way that flows into domain fields. Fixture times are literals.
 - Adding a `pnpm.onlyBuiltDependencies` block because the CTA had one. This repo is npm; let `better-sqlite3` compile on install.
 - Optimistic client writes that later fail to persist — the board would show a schedule the database does not have.

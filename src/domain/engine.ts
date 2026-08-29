@@ -1,9 +1,16 @@
-import { baselineSchedule, FACTORY_FIXTURE } from "./fixture";
+import { baselineSchedule } from "./fixture";
 import { computeKpis } from "./kpi";
-import type { Order, Placement, Scenario, Schedule, Violation } from "./types";
+import type {
+	FactoryCatalog,
+	Order,
+	Placement,
+	Scenario,
+	Schedule,
+	Violation,
+} from "./types";
 import {
-	createFixtureValidationContext,
-	validateFixtureSchedule,
+	createValidationContext,
+	validateCatalogSchedule,
 	validateSchedule,
 } from "./validation";
 
@@ -53,8 +60,11 @@ function sequenceForMachine(
 		.sort(comparePlacements);
 }
 
-function findOrder(orderId: string): Order | undefined {
-	return FACTORY_FIXTURE.orders.find((order) => order.id === orderId);
+function findOrder(
+	orderId: string,
+	catalog: FactoryCatalog,
+): Order | undefined {
+	return catalog.orders.find((order) => order.id === orderId);
 }
 
 function findPlacement(
@@ -91,10 +101,13 @@ function sameSchedule(left: Schedule, right: Schedule): boolean {
 	});
 }
 
-function repackMachine(sequence: Placement[]): Placement[] {
-	let minute = FACTORY_FIXTURE.calendar.shiftStartMinute;
+function repackMachine(
+	sequence: Placement[],
+	catalog: FactoryCatalog,
+): Placement[] {
+	let minute = catalog.calendar.shiftStartMinute;
 	return sequence.map((placement) => {
-		const order = findOrder(placement.orderId);
+		const order = findOrder(placement.orderId, catalog);
 		const duration = order?.durationMinutes ?? 0;
 		const repacked = {
 			orderId: placement.orderId,
@@ -141,16 +154,18 @@ function replaceAffectedMachines(
 export function placeOrder(
 	scenario: Scenario,
 	input: PlaceOrderInput,
+	catalog: FactoryCatalog,
 ): PlaceOrderResult {
-	const currentViolations = validateFixtureSchedule(
+	const currentViolations = validateCatalogSchedule(
 		scenario.schedule,
 		baselineSchedule,
+		catalog,
 	);
 	if (currentViolations.length > 0) {
 		return { scenario, violations: currentViolations };
 	}
 
-	const order = findOrder(input.orderId);
+	const order = findOrder(input.orderId, catalog);
 	if (!order) {
 		return {
 			scenario,
@@ -158,13 +173,13 @@ export function placeOrder(
 				requestViolation(
 					"UNKNOWN_ORDER",
 					input.orderId,
-					`Order ${input.orderId} is not in the factory fixture.`,
+					`Order ${input.orderId} is not in the factory catalog.`,
 				),
 			],
 		};
 	}
 
-	const machine = FACTORY_FIXTURE.machines.find(
+	const machine = catalog.machines.find(
 		(candidate) => candidate.id === input.machineId,
 	);
 	if (!machine) {
@@ -174,7 +189,7 @@ export function placeOrder(
 				requestViolation(
 					"UNKNOWN_MACHINE",
 					input.machineId,
-					`Machine ${input.machineId} is not in the factory fixture.`,
+					`Machine ${input.machineId} is not in the factory catalog.`,
 				),
 			],
 		};
@@ -241,13 +256,13 @@ export function placeOrder(
 	const replacements = [
 		{
 			machineId: input.machineId,
-			placements: repackMachine(destinationSequence),
+			placements: repackMachine(destinationSequence, catalog),
 		},
 	];
 	if (currentPlacement.machineId !== input.machineId) {
 		replacements.push({
 			machineId: currentPlacement.machineId,
-			placements: repackMachine(sourceSequence),
+			placements: repackMachine(sourceSequence, catalog),
 		});
 	}
 
@@ -255,9 +270,10 @@ export function placeOrder(
 		scenario.schedule,
 		replacements,
 	);
-	const violations = validateFixtureSchedule(
+	const violations = validateCatalogSchedule(
 		candidateSchedule,
 		baselineSchedule,
+		catalog,
 	);
 	if (violations.length > 0) {
 		return { scenario, violations };
@@ -282,12 +298,15 @@ interface MachineShape {
 	locked: LockedPlacement[];
 }
 
-function machineShapes(schedule: Schedule): MachineShape[] {
-	return FACTORY_FIXTURE.machines.map((machine) => {
+function machineShapes(
+	schedule: Schedule,
+	catalog: FactoryCatalog,
+): MachineShape[] {
+	return catalog.machines.map((machine) => {
 		const sequence = sequenceForMachine(schedule, machine.id);
 		const locked: LockedPlacement[] = [];
 		for (const [sequenceIndex, placement] of sequence.entries()) {
-			if (findOrder(placement.orderId)?.protected) {
+			if (findOrder(placement.orderId, catalog)?.protected) {
 				locked.push({ placement: copyPlacement(placement), sequenceIndex });
 			}
 		}
@@ -384,11 +403,14 @@ function buildMachineSequence(
 	return sequence;
 }
 
-function timeMachineSequence(sequence: Placement[]): Placement[] | null {
-	let minute = FACTORY_FIXTURE.calendar.shiftStartMinute;
+function timeMachineSequence(
+	sequence: Placement[],
+	catalog: FactoryCatalog,
+): Placement[] | null {
+	let minute = catalog.calendar.shiftStartMinute;
 	const timed: Placement[] = [];
 	for (const placement of sequence) {
-		const order = findOrder(placement.orderId);
+		const order = findOrder(placement.orderId, catalog);
 		if (!order) return null;
 		if (order.protected) {
 			if (placement.startMinute < minute) return null;
@@ -412,6 +434,7 @@ function buildCandidate(
 	machineShapesValue: MachineShape[],
 	ordersByAssignment: Order[],
 	assignment: number[],
+	catalog: FactoryCatalog,
 ): Schedule | null {
 	const assigned: Order[][] = machineShapesValue.map(() => []);
 	for (let index = 0; index < ordersByAssignment.length; index += 1) {
@@ -432,7 +455,7 @@ function buildCandidate(
 			shape.locked,
 		);
 		if (!sequence) return null;
-		const timedSequence = timeMachineSequence(sequence);
+		const timedSequence = timeMachineSequence(sequence, catalog);
 		if (!timedSequence) return null;
 		placements.push(...timedSequence);
 	}
@@ -472,10 +495,14 @@ function placementDump(schedule: Schedule): string {
 		.join("|");
 }
 
-export function optimize(scenario: Scenario): OptimizeResult {
-	const currentViolations = validateFixtureSchedule(
+export function optimize(
+	scenario: Scenario,
+	catalog: FactoryCatalog,
+): OptimizeResult {
+	const currentViolations = validateCatalogSchedule(
 		scenario.schedule,
 		baselineSchedule,
+		catalog,
 	);
 	if (currentViolations.length > 0) {
 		return {
@@ -486,11 +513,9 @@ export function optimize(scenario: Scenario): OptimizeResult {
 		};
 	}
 
-	const currentKpis = computeKpis(scenario.schedule);
-	const shapes = machineShapes(scenario.schedule);
-	const nonProtectedOrders = FACTORY_FIXTURE.orders.filter(
-		(order) => !order.protected,
-	);
+	const currentKpis = computeKpis(scenario.schedule, catalog);
+	const shapes = machineShapes(scenario.schedule, catalog);
+	const nonProtectedOrders = catalog.orders.filter((order) => !order.protected);
 	const orderings = [
 		nonProtectedOrders.slice().sort(compareColorDurationId),
 		nonProtectedOrders.slice().sort(compareDueDurationId),
@@ -500,7 +525,7 @@ export function optimize(scenario: Scenario): OptimizeResult {
 				compareCurrentPlacementOrder(left, right, scenario.schedule),
 			),
 	];
-	const validationContext = createFixtureValidationContext(baselineSchedule);
+	const validationContext = createValidationContext(baselineSchedule, catalog);
 	const assignment = new Array<number>(nonProtectedOrders.length).fill(0);
 	const maximumCandidates = 60_000;
 	let exploredCandidates = 0;
@@ -519,13 +544,13 @@ export function optimize(scenario: Scenario): OptimizeResult {
 			if (exploredCandidates >= maximumCandidates) {
 				boundExhausted = true;
 			}
-			const candidate = buildCandidate(shapes, ordering, assignment);
+			const candidate = buildCandidate(shapes, ordering, assignment, catalog);
 			if (!candidate) return;
 
 			const violations = validateSchedule(candidate, validationContext);
 			if (violations.length > 0) return;
 
-			const candidateKpis = computeKpis(candidate);
+			const candidateKpis = computeKpis(candidate, catalog);
 			const candidateDump = placementDump(candidate);
 			if (!bestKpis) {
 				bestSchedule = candidate;

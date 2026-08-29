@@ -5,7 +5,7 @@ description: Covers takt_shift's deterministic placement and optimizer plus cons
 
 # Scheduling engine
 
-Pure functions over a scenario: `(scenario, options) -> scenario | result`. The engine never dispatches, never touches React state, never talks to better-auth or SQLite, never logs to the UI.
+Pure functions over a scenario and explicit catalog: `(scenario, catalog) -> scenario | result`. The engine never dispatches, never touches React state, never talks to better-auth or SQLite, never logs to the UI.
 
 ## Hard constraints
 

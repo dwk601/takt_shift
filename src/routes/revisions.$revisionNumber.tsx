@@ -54,12 +54,13 @@ function RevisionDetail() {
 			</header>
 
 			<div className="mt-8 space-y-8 lg:space-y-9">
-				<ScheduleBoard schedule={revision.schedule} />
-				<KpiPanel schedule={revision.schedule} />
+				<ScheduleBoard catalog={state.catalog} schedule={revision.schedule} />
+				<KpiPanel catalog={state.catalog} schedule={revision.schedule} />
 				{previous ? (
 					<ComparisonView
 						scenario={asScenario(revision, previous.number)}
 						baseline={previous}
+						catalog={state.catalog}
 					/>
 				) : (
 					<p className="border-t border-line pt-6 text-sm text-fg-muted">

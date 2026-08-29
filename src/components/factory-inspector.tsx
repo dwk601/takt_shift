@@ -1,5 +1,4 @@
 import { Lock } from "lucide-react";
-import { factoryFixture } from "../domain/fixture";
 import type { SandboxState } from "../domain/types";
 
 interface FactoryInspectorProps {
@@ -31,7 +30,7 @@ export function FactoryInspector({ state }: FactoryInspectorProps) {
 						Machines
 					</h3>
 					<div className="mt-2">
-						{factoryFixture.machines.map((machine) => (
+						{state.catalog.machines.map((machine) => (
 							<div className="border-b border-line py-3" key={machine.id}>
 								<p className="font-semibold text-fg">{machine.name}</p>
 								<p className="mt-1 font-mono text-xs tabular-nums text-fg-muted">
@@ -45,16 +44,16 @@ export function FactoryInspector({ state }: FactoryInspectorProps) {
 					</div>
 					<div className="mt-4 border-t border-line pt-4 text-sm">
 						<p className="font-semibold font-mono tabular-nums text-fg">
-							{factoryFixture.calendar.id}
+							{state.catalog.calendar.id}
 						</p>
 						<p className="mt-1 text-xs leading-5 text-fg-muted">
 							Working window: [
 							<span className="font-mono tabular-nums">
-								{factoryFixture.calendar.shiftStartMinute}
+								{state.catalog.calendar.shiftStartMinute}
 							</span>
 							,{" "}
 							<span className="font-mono tabular-nums">
-								{factoryFixture.calendar.shiftEndMinute}
+								{state.catalog.calendar.shiftEndMinute}
 							</span>
 							) minutes · overtime cap:{" "}
 							<span className="font-mono tabular-nums">360</span> minutes
@@ -78,7 +77,7 @@ export function FactoryInspector({ state }: FactoryInspectorProps) {
 								</tr>
 							</thead>
 							<tbody>
-								{factoryFixture.orders.map((order) => (
+								{state.catalog.orders.map((order) => (
 									<tr
 										className="border-b border-line last:border-b-0"
 										key={order.id}

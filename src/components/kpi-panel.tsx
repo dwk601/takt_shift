@@ -1,8 +1,9 @@
 import { computeKpis } from "../domain/kpi";
-import type { Schedule } from "../domain/types";
+import type { FactoryCatalog, Schedule } from "../domain/types";
 
 interface KpiPanelProps {
 	schedule: Schedule;
+	catalog: FactoryCatalog;
 }
 
 function KpiMetric({
@@ -24,8 +25,8 @@ function KpiMetric({
 	);
 }
 
-export function KpiPanel({ schedule }: KpiPanelProps) {
-	const kpis = computeKpis(schedule);
+export function KpiPanel({ schedule, catalog }: KpiPanelProps) {
+	const kpis = computeKpis(schedule, catalog);
 	return (
 		<section className="font-sans text-fg">
 			<div className="flex items-end justify-between gap-4">

@@ -19,7 +19,7 @@ export function ApprovalDialog({ onCommandResult }: ApprovalDialogProps) {
 	const { dispatchCommand } = useScenarioStore();
 	const scenario = state.status === "in_review" ? reviewScenario(state) : null;
 	const comparison = scenario
-		? diffAgainstBaseline(scenario, state.committed)
+		? diffAgainstBaseline(scenario, state.committed, state.catalog)
 		: null;
 	if (!scenario || !comparison) return null;
 

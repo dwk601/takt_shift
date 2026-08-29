@@ -40,7 +40,7 @@ function Revisions() {
 
 				<ul className="mt-4 divide-y divide-line border-y border-line">
 					{revisions.map((revision) => {
-						const kpis = computeKpis(revision.schedule);
+						const kpis = computeKpis(revision.schedule, state.catalog);
 						return (
 							<li className="py-4" key={revision.number}>
 								<div className="flex flex-wrap items-start justify-between gap-4">

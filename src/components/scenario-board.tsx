@@ -1,13 +1,13 @@
 import type { FormEvent } from "react";
 import { useState } from "react";
-import { factoryFixture } from "../domain/fixture";
-import type { Scenario } from "../domain/types";
+import type { FactoryCatalog, Scenario } from "../domain/types";
 import { useScenarioStore } from "../state/scenario-context";
 import type { ScenarioDispatchResult } from "../state/scenario-store";
 import { ScheduleBoard } from "./schedule-board";
 
 interface ScenarioBoardProps {
 	scenario: Scenario;
+	catalog: FactoryCatalog;
 	canEdit: boolean;
 	onCommandResult: (result: ScenarioDispatchResult) => void;
 }
@@ -26,14 +26,17 @@ function comparePlacements(
 
 export function ScenarioBoard({
 	scenario,
+	catalog,
 	canEdit,
 	onCommandResult,
 }: ScenarioBoardProps) {
 	const { dispatchCommand } = useScenarioStore();
-	const [selectedOrderId, setSelectedOrderId] = useState("DOT-101");
-	const [targetMachineId, setTargetMachineId] = useState("LINE-A");
+	const [selectedOrderId, setSelectedOrderId] = useState(catalog.orders[0].id);
+	const [targetMachineId, setTargetMachineId] = useState(
+		catalog.machines[0].id,
+	);
 	const [beforeOrderId, setBeforeOrderId] = useState("");
-	const selectedOrder = factoryFixture.orders.find(
+	const selectedOrder = catalog.orders.find(
 		(order) => order.id === selectedOrderId,
 	);
 	const targetSequence = scenario.schedule.placements
@@ -55,7 +58,7 @@ export function ScenarioBoard({
 
 	return (
 		<>
-			<ScheduleBoard schedule={scenario.schedule} />
+			<ScheduleBoard catalog={catalog} schedule={scenario.schedule} />
 
 			<form
 				className="mt-5 border-t border-line pt-5"
@@ -77,7 +80,7 @@ export function ScenarioBoard({
 							value={selectedOrderId}
 							onChange={(event) => setSelectedOrderId(event.target.value)}
 						>
-							{factoryFixture.orders.map((order) => (
+							{catalog.orders.map((order) => (
 								<option key={order.id} value={order.id}>
 									{order.id}
 									{order.protected ? " · protected" : ""}
@@ -96,7 +99,7 @@ export function ScenarioBoard({
 								setBeforeOrderId("");
 							}}
 						>
-							{factoryFixture.machines.map((machine) => (
+							{catalog.machines.map((machine) => (
 								<option key={machine.id} value={machine.id}>
 									{machine.name} ({machine.id})
 								</option>

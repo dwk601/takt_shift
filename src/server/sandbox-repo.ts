@@ -5,6 +5,7 @@ import { sandboxes } from "../db/schema";
 import { createInitialState } from "../domain/fixture";
 import { deriveStatus } from "../domain/selectors";
 import {
+	type FactoryCatalog,
 	MAX_REVISIONS,
 	MAX_SCENARIOS,
 	type Revision,
@@ -51,7 +52,86 @@ function isScenario(value: unknown): value is Scenario {
 	);
 }
 
+function isCatalog(value: unknown): value is FactoryCatalog {
+	if (typeof value !== "object" || value === null) return false;
+	const catalog = value as Record<string, unknown>;
+	if (!Array.isArray(catalog.machines) || catalog.machines.length === 0) {
+		return false;
+	}
+	if (!Array.isArray(catalog.orders) || catalog.orders.length === 0) {
+		return false;
+	}
+
+	const machineIds: string[] = [];
+	for (const machineValue of catalog.machines) {
+		if (typeof machineValue !== "object" || machineValue === null) {
+			return false;
+		}
+		const machine = machineValue as Record<string, unknown>;
+		if (
+			typeof machine.id !== "string" ||
+			typeof machine.name !== "string" ||
+			!Array.isArray(machine.capabilities)
+		) {
+			return false;
+		}
+		for (const capability of machine.capabilities) {
+			if (typeof capability !== "string") return false;
+		}
+		if (machineIds.includes(machine.id)) return false;
+		machineIds.push(machine.id);
+	}
+
+	const orderIds: string[] = [];
+	let hasProtectedDot104 = false;
+	for (const orderValue of catalog.orders) {
+		if (typeof orderValue !== "object" || orderValue === null) {
+			return false;
+		}
+		const order = orderValue as Record<string, unknown>;
+		if (
+			typeof order.id !== "string" ||
+			typeof order.color !== "string" ||
+			typeof order.durationMinutes !== "number" ||
+			!Number.isInteger(order.durationMinutes) ||
+			order.durationMinutes <= 0 ||
+			typeof order.dueAtMinute !== "number" ||
+			!Number.isInteger(order.dueAtMinute) ||
+			order.dueAtMinute < 0 ||
+			typeof order.protected !== "boolean" ||
+			typeof order.requiredCapability !== "string"
+		) {
+			return false;
+		}
+		if (orderIds.includes(order.id)) return false;
+		orderIds.push(order.id);
+		if (order.id === "DOT-104" && order.protected) {
+			hasProtectedDot104 = true;
+		}
+	}
+
+	if (typeof catalog.calendar !== "object" || catalog.calendar === null) {
+		return false;
+	}
+	const calendar = catalog.calendar as Record<string, unknown>;
+	if (
+		typeof calendar.id !== "string" ||
+		typeof calendar.shiftStartMinute !== "number" ||
+		!Number.isInteger(calendar.shiftStartMinute) ||
+		typeof calendar.shiftEndMinute !== "number" ||
+		!Number.isInteger(calendar.shiftEndMinute) ||
+		calendar.shiftEndMinute <= calendar.shiftStartMinute
+	) {
+		return false;
+	}
+
+	return hasProtectedDot104;
+}
+
 function assertPersistedState(userId: string, state: SandboxState): void {
+	if (!isCatalog(state.catalog)) {
+		persistedStateError(userId, "catalog is malformed");
+	}
 	if (!Array.isArray(state.revisions) || state.revisions.length === 0) {
 		persistedStateError(userId, "revisions is empty");
 	}
@@ -137,6 +217,7 @@ function stateFromRow(row: SandboxRow, userId: string): SandboxState {
 	let state: SandboxState;
 	try {
 		state = {
+			catalog: JSON.parse(row.catalogJson) as SandboxState["catalog"],
 			status: row.status as SandboxState["status"],
 			revision: row.revision,
 			committed: JSON.parse(row.committedJson) as SandboxState["committed"],
@@ -156,6 +237,7 @@ function valuesForState(userId: string, state: SandboxState) {
 		userId,
 		status: state.status,
 		revision: state.revision,
+		catalogJson: JSON.stringify(state.catalog),
 		committedJson: JSON.stringify(state.committed),
 		revisionsJson: JSON.stringify(state.revisions),
 		scenariosJson: JSON.stringify(state.scenarios),
@@ -189,6 +271,7 @@ function saveWith(
 		.set({
 			status: state.status,
 			revision: state.revision,
+			catalogJson: JSON.stringify(state.catalog),
 			committedJson: JSON.stringify(state.committed),
 			revisionsJson: JSON.stringify(state.revisions),
 			scenariosJson: JSON.stringify(state.scenarios),

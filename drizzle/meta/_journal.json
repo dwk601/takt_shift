@@ -22,6 +22,13 @@
       "when": 1787940000000,
       "tag": "0002_multi_scenario_revisions",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1787966549904,
+      "tag": "0003_thin_puppet_master",
+      "breakpoints": true
     }
   ]
 }

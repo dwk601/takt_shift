@@ -1,8 +1,8 @@
 import { optimize, placeOrder } from "../domain/engine";
 import {
+	baselineSchedule,
 	cloneSchedule,
 	createInitialState,
-	FACTORY_FIXTURE,
 } from "../domain/fixture";
 import {
 	deriveStatus,
@@ -16,7 +16,7 @@ import {
 	type Scenario,
 	type Violation,
 } from "../domain/types";
-import { validateFixtureSchedule } from "../domain/validation";
+import { validateCatalogSchedule } from "../domain/validation";
 import type { Command } from "./commands";
 
 export interface ReducerResult {
@@ -255,11 +255,15 @@ export function reducer(state: SandboxState, command: Command): ReducerResult {
 				command.scenarioId,
 			);
 			if ("rejections" in target) return target;
-			const result = placeOrder(target.scenario, {
-				orderId: command.orderId,
-				machineId: command.machineId,
-				beforeOrderId: command.beforeOrderId,
-			});
+			const result = placeOrder(
+				target.scenario,
+				{
+					orderId: command.orderId,
+					machineId: command.machineId,
+					beforeOrderId: command.beforeOrderId,
+				},
+				state.catalog,
+			);
 			if (result.violations.length > 0) {
 				return { state, rejections: result.violations };
 			}
@@ -279,7 +283,7 @@ export function reducer(state: SandboxState, command: Command): ReducerResult {
 				command.scenarioId,
 			);
 			if ("rejections" in target) return target;
-			const result = optimize(target.scenario);
+			const result = optimize(target.scenario, state.catalog);
 			if (!result.improved) {
 				return {
 					state: withDerivedStatus(state),
@@ -303,9 +307,10 @@ export function reducer(state: SandboxState, command: Command): ReducerResult {
 				command.scenarioId,
 			);
 			if ("rejections" in target) return target;
-			const violations = validateFixtureSchedule(
+			const violations = validateCatalogSchedule(
 				target.scenario.schedule,
-				FACTORY_FIXTURE.baseline.schedule,
+				baselineSchedule,
+				state.catalog,
 			);
 			if (violations.length > 0) {
 				return { state, rejections: violations };
@@ -340,9 +345,10 @@ export function reducer(state: SandboxState, command: Command): ReducerResult {
 			}
 			const scenario = reviewScenario(state);
 			if (!scenario) return illegalInStatus(state, command.type);
-			const violations = validateFixtureSchedule(
+			const violations = validateCatalogSchedule(
 				scenario.schedule,
-				FACTORY_FIXTURE.baseline.schedule,
+				baselineSchedule,
+				state.catalog,
 			);
 			if (violations.length > 0) {
 				return { state, rejections: violations };

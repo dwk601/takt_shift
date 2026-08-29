@@ -25,6 +25,12 @@ export interface ShiftCalendar {
 	shiftEndMinute: number;
 }
 
+export interface FactoryCatalog {
+	machines: Machine[];
+	orders: Order[];
+	calendar: ShiftCalendar;
+}
+
 export interface Placement {
 	orderId: string;
 	machineId: string;
@@ -70,6 +76,7 @@ export interface Violation {
 }
 
 export interface SandboxState {
+	catalog: FactoryCatalog;
 	status: ScenarioStatus;
 	revision: number;
 	committed: Revision;

@@ -1,5 +1,4 @@
-import { calendar, FACTORY_FIXTURE } from "./fixture";
-import type { Placement, Schedule } from "./types";
+import type { FactoryCatalog, Placement, Schedule } from "./types";
 
 export interface ScheduleKpis {
 	makespanMinutes: number;
@@ -27,8 +26,8 @@ function comparePlacements(left: Placement, right: Placement): number {
 	return compareStrings(left.machineId, right.machineId);
 }
 
-function machineIds(schedule: Schedule): string[] {
-	const ids = FACTORY_FIXTURE.machines.map((machine) => machine.id);
+function machineIds(schedule: Schedule, catalog: FactoryCatalog): string[] {
+	const ids = catalog.machines.map((machine) => machine.id);
 	for (const placement of schedule.placements) {
 		if (!ids.includes(placement.machineId)) ids.push(placement.machineId);
 	}
@@ -45,8 +44,8 @@ function sequenceForMachine(
 		.sort(comparePlacements);
 }
 
-function orderForPlacement(placement: Placement) {
-	return FACTORY_FIXTURE.orders.find((order) => order.id === placement.orderId);
+function orderForPlacement(placement: Placement, catalog: FactoryCatalog) {
+	return catalog.orders.find((order) => order.id === placement.orderId);
 }
 
 export function countPaintChanges(sequence: { color: string }[]): number {
@@ -59,7 +58,10 @@ export function countPaintChanges(sequence: { color: string }[]): number {
 	return changes;
 }
 
-export function computeKpis(schedule: Schedule): ScheduleKpis {
+export function computeKpis(
+	schedule: Schedule,
+	catalog: FactoryCatalog,
+): ScheduleKpis {
 	let makespanMinutes = 0;
 	let overtimeMinutes = 0;
 	let paintChanges = 0;
@@ -71,7 +73,7 @@ export function computeKpis(schedule: Schedule): ScheduleKpis {
 			makespanMinutes = placement.endMinute;
 		}
 
-		const order = orderForPlacement(placement);
+		const order = orderForPlacement(placement, catalog);
 		if (order) {
 			if (placement.endMinute > order.dueAtMinute) {
 				lateOrders += 1;
@@ -81,18 +83,18 @@ export function computeKpis(schedule: Schedule): ScheduleKpis {
 		}
 	}
 
-	for (const machineId of machineIds(schedule)) {
+	for (const machineId of machineIds(schedule, catalog)) {
 		const sequence = sequenceForMachine(schedule, machineId);
 		if (sequence.length > 0) {
 			const lastPlacement = sequence[sequence.length - 1];
 			overtimeMinutes += Math.max(
 				0,
-				lastPlacement.endMinute - calendar.shiftEndMinute,
+				lastPlacement.endMinute - catalog.calendar.shiftEndMinute,
 			);
 		}
 		paintChanges += countPaintChanges(
 			sequence.map((placement) => ({
-				color: orderForPlacement(placement)?.color ?? "",
+				color: orderForPlacement(placement, catalog)?.color ?? "",
 			})),
 		);
 	}

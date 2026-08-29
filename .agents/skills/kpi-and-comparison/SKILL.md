@@ -8,7 +8,7 @@ description: Covers takt_shift KPI computation and scenario-vs-baseline diffing.
 ## Rules
 
 - **Baseline means the committed revision**, not the current fixture and not the scenario's pre-optimize state. A scenario records the revision it branched from; diff against that user's committed snapshot so a scenario created before a commit still reports honestly.
-- KPIs are **pure functions of a schedule** — same schedule in, same numbers out. No reading reducer state, no time-of-day inputs, no better-auth, no SQLite.
+- KPIs are **pure functions of a schedule and explicit catalog** — same schedule and catalog in, same numbers out. No reading reducer state, no time-of-day inputs, no better-auth, no SQLite.
 - Comparison is read-only. Computing a diff must never normalize, repair, re-place, or persist anything; if the numbers look wrong, the bug is upstream.
 - **One definition per KPI, in this module.** The engine's search heuristic and the UI must both call it rather than recomputing. Duplicated arithmetic here is how the agent and the human end up quoting different numbers.
 - A diff reports both **KPI deltas and the order-level changes** that produced them (moved / resequenced / retimed), because the human approving needs the cause, not just the score. Protected orders must appear in the changed set exactly never — if one does, surface it as a violation rather than a delta.
