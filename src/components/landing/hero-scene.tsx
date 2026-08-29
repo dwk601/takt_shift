@@ -33,7 +33,7 @@ function wrapUnit(value: number, period: number) {
 }
 
 function laneTravel(elapsed: number, laneIndex: number) {
-	const laneTime = elapsed - laneIndex * LANE_PHASE;
+	const laneTime = Math.max(0, elapsed - laneIndex * LANE_PHASE);
 	const cycle = wrapUnit(laneTime, TAKT_BEAT);
 	const beatIndex = Math.floor(laneTime / TAKT_BEAT);
 	const beatFraction = cycle / TAKT_BEAT;
@@ -124,8 +124,23 @@ export function HeroScene() {
 		const clock = { elapsed: 0, previous: 0 };
 		let animate: (() => void) | undefined;
 
+		function applyPose(elapsed: number) {
+			for (const block of movingBlocks) {
+				const pose = blockPose(elapsed, block.laneIndex, block.stationIndex);
+				block.mesh.position.x = pose.x;
+				block.mesh.scale.setScalar(pose.scale);
+			}
+			for (const [laneIndex, uniform] of signalEmissives.entries()) {
+				uniform.value = signalLevel(elapsed, laneIndex);
+			}
+			if (carriage) {
+				carriage.position.x = gantryX(elapsed);
+			}
+		}
+
 		function renderStaticFrame() {
 			if (!renderer || !scene || !camera) return;
+			applyPose(clock.elapsed);
 			renderer.render(scene, camera);
 		}
 
@@ -372,26 +387,12 @@ export function HeroScene() {
 					clock.previous = now;
 					if (!reduceMotion) {
 						clock.elapsed += delta;
-						const elapsed = clock.elapsed;
-						for (const block of movingBlocks) {
-							const pose = blockPose(
-								elapsed,
-								block.laneIndex,
-								block.stationIndex,
-							);
-							block.mesh.position.x = pose.x;
-							block.mesh.scale.setScalar(pose.scale);
-						}
-						for (const [laneIndex, uniform] of signalEmissives.entries()) {
-							uniform.value = signalLevel(elapsed, laneIndex);
-						}
-						if (carriage) {
-							carriage.position.x = gantryX(elapsed);
-						}
+						applyPose(clock.elapsed);
 					}
 					renderer.render(scene, camera);
 				};
 
+				applyPose(clock.elapsed);
 				if (reduceMotion) {
 					renderStaticFrame();
 					nextRenderer.setAnimationLoop(null);
