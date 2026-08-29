@@ -135,11 +135,6 @@ export function SandboxPage() {
 						<h1 className="mt-3 max-w-3xl text-[clamp(2.25rem,4vw,3.25rem)] font-semibold leading-[1.08] tracking-[-0.02em] text-fg">
 							A safe place to tune the line.
 						</h1>
-						<p className="mt-4 max-w-2xl text-sm leading-6 text-fg-muted">
-							Inspect the synthetic paint cell, try deterministic schedule
-							changes, and hand a candidate to a human before anything becomes
-							the new baseline.
-						</p>
 					</div>
 					<div className="flex items-end gap-3">
 						<div className="border-l border-line py-1 pl-4 text-sm">
@@ -170,17 +165,18 @@ export function SandboxPage() {
 								aria-live="polite"
 								className="border-t border-line py-4 text-sm text-fg-muted"
 							>
-								<p className="font-extrabold">
+								<p
+									className="font-extrabold"
+									title={
+										lastOptimization.boundExhausted
+											? "The bounded search stopped after reaching its candidate limit."
+											: undefined
+									}
+								>
 									{lastOptimization.improved
 										? "Optimizer found a feasible improvement."
 										: "Optimizer found no feasible improvement; the draft is unchanged."}
 								</p>
-								{lastOptimization.boundExhausted && (
-									<p className="mt-1">
-										The bounded search stopped after reaching its candidate
-										limit.
-									</p>
-								)}
 							</section>
 						)}
 						<ScenarioBoard
@@ -203,10 +199,6 @@ export function SandboxPage() {
 								<h2 className="text-xl font-semibold text-fg">
 									No scenario selected
 								</h2>
-								<p className="mt-2 max-w-xl text-sm leading-6 text-fg-muted">
-									Choose a draft from the scenario workspace to inspect and edit
-									its schedule.
-								</p>
 								<Link
 									className="mt-5 inline-flex rounded border border-line bg-surface-raised px-4 py-2.5 text-sm font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
 									to="/workspace/scenarios"
