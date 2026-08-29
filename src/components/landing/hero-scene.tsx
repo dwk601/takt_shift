@@ -327,7 +327,11 @@ export function HeroScene() {
 					new THREE.BoxGeometry(9.9, 0.07, 0.07),
 				);
 				const railMaterial = material(
-					() => readTokenColor("--fg-muted"),
+					() =>
+						readTokenColor("--fg-muted").lerp(
+							readTokenColor("--surface-raised"),
+							0.28,
+						),
 					0.54,
 					0.65,
 				);
@@ -368,7 +372,10 @@ export function HeroScene() {
 				);
 				const capMaterial = material(
 					() =>
-						readTokenColor("--fg-muted").lerp(readTokenColor("--line"), 0.35),
+						readTokenColor("--fg-muted").lerp(
+							readTokenColor("--surface-raised"),
+							0.45,
+						),
 					0.52,
 					0.52,
 				);
@@ -424,8 +431,8 @@ export function HeroScene() {
 					() => readTokenColor("--ok"),
 					() =>
 						readTokenColor("--surface-raised").lerp(
-							readTokenColor("--line"),
-							0.45,
+							readTokenColor("--fg-muted"),
+							0.4,
 						),
 				];
 				const blockMaterials = blockReads.map((read) =>
@@ -452,7 +459,11 @@ export function HeroScene() {
 					new THREE.BoxGeometry(0.1, 2.7, 0.1),
 				);
 				const supportMaterial = material(
-					() => readTokenColor("--fg-muted"),
+					() =>
+						readTokenColor("--fg-muted").lerp(
+							readTokenColor("--surface-raised"),
+							0.22,
+						),
 					0.55,
 					0.6,
 				);
@@ -494,13 +505,18 @@ export function HeroScene() {
 					for (const binding of themeColorBindings) {
 						binding.uniform.value.copy(binding.read());
 					}
-					ambient.color.copy(readTokenColor("--fg-muted"));
+					ambient.color.copy(readTokenColor(dark ? "--fg-muted" : "--surface"));
 					ambient.intensity = dark ? 1.45 : 1.9;
 					keyLight.color
-						.copy(readTokenColor("--fg"))
-						.lerp(readTokenColor("--accent"), dark ? 0.14 : 0.08);
+						.copy(readTokenColor(dark ? "--fg" : "--bg"))
+						.lerp(
+							readTokenColor(dark ? "--surface" : "--surface-raised"),
+							dark ? 0.18 : 0.35,
+						);
 					keyLight.intensity = dark ? 2.7 : 2.15;
-					fillLight.color.copy(readTokenColor("--accent"));
+					fillLight.color.copy(
+						readTokenColor(dark ? "--fg-muted" : "--surface-raised"),
+					);
 					fillLight.intensity = dark ? 0.85 : 0.5;
 					renderer.toneMappingExposure = dark ? 1.06 : 1;
 					if (reduceMotion) renderStaticFrame();
