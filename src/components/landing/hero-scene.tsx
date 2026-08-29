@@ -8,6 +8,81 @@ type Disposable = {
 
 import { HeroSceneFallback } from "./hero-scene-fallback";
 
+const STATION_X = [-3.35, -1.08, 1.19, 3.46];
+const LANE_Z = [-2.2, 0, 2.2];
+const BLOCK_Y = 0.26;
+const TAKT_BEAT = 2.4;
+const LANE_PHASE = TAKT_BEAT / 3;
+const DWELL_FRACTION = 0.42;
+const SIGNAL_DIM = 0.18;
+const SIGNAL_BRIGHT = 0.85;
+const GANTRY_PERIOD = 10.5;
+const GANTRY_X_MIN = -4.35;
+const GANTRY_X_MAX = 4.35;
+const GANTRY_Y = 2.7;
+const STATION_COUNT = STATION_X.length;
+const STATION_SPACING = STATION_X[1] - STATION_X[0];
+
+function smoothstep(t: number) {
+	const x = t < 0 ? 0 : t > 1 ? 1 : t;
+	return x * x * (3 - 2 * x);
+}
+
+function wrapUnit(value: number, period: number) {
+	return ((value % period) + period) % period;
+}
+
+function laneTravel(elapsed: number, laneIndex: number) {
+	const laneTime = elapsed - laneIndex * LANE_PHASE;
+	const cycle = wrapUnit(laneTime, TAKT_BEAT);
+	const beatIndex = Math.floor(laneTime / TAKT_BEAT);
+	const beatFraction = cycle / TAKT_BEAT;
+	const travelT =
+		beatFraction <= DWELL_FRACTION
+			? 0
+			: (beatFraction - DWELL_FRACTION) / (1 - DWELL_FRACTION);
+	return { beatIndex, travelT };
+}
+
+function blockPose(elapsed: number, laneIndex: number, stationIndex: number) {
+	const { beatIndex, travelT } = laneTravel(elapsed, laneIndex);
+	const fromIndex = wrapUnit(stationIndex + beatIndex, STATION_COUNT);
+	const toIndex = wrapUnit(fromIndex + 1, STATION_COUNT);
+	const eased = smoothstep(travelT);
+	if (fromIndex !== STATION_COUNT - 1) {
+		const fromX = STATION_X[fromIndex];
+		const toX = STATION_X[toIndex];
+		return {
+			x: fromX + (toX - fromX) * eased,
+			scale: 1,
+		};
+	}
+	if (travelT < 0.5) {
+		const local = smoothstep(travelT * 2);
+		return {
+			x: STATION_X[fromIndex] + STATION_SPACING * local,
+			scale: 1 - local,
+		};
+	}
+	const local = smoothstep((travelT - 0.5) * 2);
+	return {
+		x: STATION_X[toIndex] - STATION_SPACING * (1 - local),
+		scale: local,
+	};
+}
+
+function signalLevel(elapsed: number, laneIndex: number) {
+	const { travelT } = laneTravel(elapsed, laneIndex);
+	const pulse = travelT <= 0 ? 0 : smoothstep(1 - Math.abs(travelT * 2 - 1));
+	return SIGNAL_DIM + (SIGNAL_BRIGHT - SIGNAL_DIM) * pulse;
+}
+
+function gantryX(elapsed: number) {
+	const cycle = wrapUnit(elapsed, GANTRY_PERIOD) / GANTRY_PERIOD;
+	const triangle = cycle < 0.5 ? cycle * 2 : 2 - cycle * 2;
+	return GANTRY_X_MIN + (GANTRY_X_MAX - GANTRY_X_MIN) * smoothstep(triangle);
+}
+
 export function HeroScene() {
 	const hostRef = useRef<HTMLDivElement>(null);
 	const [status, setStatus] = useState<"loading" | "ready" | "fallback">(
@@ -39,13 +114,13 @@ export function HeroScene() {
 		let scene: import("three").Scene | undefined;
 		let motionQuery: MediaQueryList | undefined;
 		let reduceMotion = false;
-		let animatedGroup: import("three").Group | undefined;
 		const movingBlocks: Array<{
 			mesh: import("three").Mesh;
-			baseX: number;
-			phase: number;
-			speed: number;
+			laneIndex: number;
+			stationIndex: number;
 		}> = [];
+		const signalEmissives: Array<{ value: number }> = [];
+		let carriage: import("three").Mesh | undefined;
 		const clock = { elapsed: 0, previous: 0 };
 		let animate: (() => void) | undefined;
 
@@ -162,7 +237,7 @@ export function HeroScene() {
 					new THREE.BoxGeometry(9.6, 0.16, 1.12),
 				);
 				const laneMaterial = material(0x24252a, 0.76, 0.28);
-				for (const z of [-2.2, 0, 2.2]) {
+				for (const z of LANE_Z) {
 					const lane = new THREE.Mesh(laneGeometry, laneMaterial);
 					lane.position.set(0, 0.02, z);
 					scene.add(lane);
@@ -186,8 +261,8 @@ export function HeroScene() {
 					material(0x353944, 0.68, 0.42),
 					material(0x2b3038, 0.72, 0.48),
 				];
-				for (const [laneIndex, z] of [-2.2, 0, 2.2].entries()) {
-					for (const x of [-3.35, -1.08, 1.19, 3.46]) {
+				for (const [laneIndex, z] of LANE_Z.entries()) {
+					for (const x of STATION_X) {
 						const machine = new THREE.Mesh(
 							machineGeometry,
 							machineMaterials[laneIndex],
@@ -201,26 +276,27 @@ export function HeroScene() {
 					new THREE.BoxGeometry(0.98, 0.08, 0.95),
 				);
 				const capMaterial = material(0x464a55, 0.52, 0.52);
-				for (const z of [-2.2, 0, 2.2]) {
-					for (const x of [-3.35, -1.08, 1.19, 3.46]) {
+				for (const z of LANE_Z) {
+					for (const x of STATION_X) {
 						const cap = new THREE.Mesh(capGeometry, capMaterial);
 						cap.position.set(x, 1.52, z);
 						scene.add(cap);
 					}
 				}
 
-				const signalMaterial = addDisposable(
-					new THREE.MeshStandardNodeMaterial(),
-				);
-				const signalEmissive = TSL.uniform(0.18);
-				signalMaterial.colorNode = TSL.color(0x4ec98f);
-				signalMaterial.emissiveNode = TSL.color(0x4ec98f).mul(signalEmissive);
-				signalMaterial.roughnessNode = TSL.float(0.45);
-				signalMaterial.metalnessNode = TSL.float(0.18);
 				const signalGeometry = addDisposable(
 					new THREE.BoxGeometry(0.16, 0.16, 0.16),
 				);
-				for (const z of [-2.2, 0, 2.2]) {
+				for (const z of LANE_Z) {
+					const signalMaterial = addDisposable(
+						new THREE.MeshStandardNodeMaterial(),
+					);
+					const signalEmissive = TSL.uniform(SIGNAL_DIM);
+					signalMaterial.colorNode = TSL.color(0x4ec98f);
+					signalMaterial.emissiveNode = TSL.color(0x4ec98f).mul(signalEmissive);
+					signalMaterial.roughnessNode = TSL.float(0.45);
+					signalMaterial.metalnessNode = TSL.float(0.18);
+					signalEmissives.push(signalEmissive);
 					const signal = new THREE.Mesh(signalGeometry, signalMaterial);
 					signal.position.set(3.46, 1.67, z);
 					scene.add(signal);
@@ -233,23 +309,20 @@ export function HeroScene() {
 				const blockMaterials = blockColors.map((colorValue) =>
 					material(colorValue, 0.62, 0.26),
 				);
-				animatedGroup = new THREE.Group();
+				const animatedGroup = new THREE.Group();
 				scene.add(animatedGroup);
-				for (const [index, x] of [
-					-3.55, -2.3, -1.05, 0.2, 1.45, 2.7,
-				].entries()) {
-					const mesh = new THREE.Mesh(
-						blockGeometry,
-						blockMaterials[index % blockMaterials.length],
-					);
-					mesh.position.set(x, 0.26, index % 2 === 0 ? -2.2 : 0);
-					animatedGroup.add(mesh);
-					movingBlocks.push({
-						mesh,
-						baseX: x,
-						phase: index * 0.7,
-						speed: 0.45 + index * 0.04,
-					});
+				for (const [laneIndex, z] of LANE_Z.entries()) {
+					for (const [stationIndex, x] of STATION_X.entries()) {
+						const mesh = new THREE.Mesh(
+							blockGeometry,
+							blockMaterials[
+								(laneIndex + stationIndex) % blockMaterials.length
+							],
+						);
+						mesh.position.set(x, BLOCK_Y, z);
+						animatedGroup.add(mesh);
+						movingBlocks.push({ mesh, laneIndex, stationIndex });
+					}
 				}
 
 				const supportGeometry = addDisposable(
@@ -269,6 +342,14 @@ export function HeroScene() {
 				const overhead = new THREE.Mesh(overheadGeometry, railMaterial);
 				overhead.position.set(0, 2.56, 0);
 				scene.add(overhead);
+
+				const carriageGeometry = addDisposable(
+					new THREE.BoxGeometry(0.38, 0.18, 0.34),
+				);
+				const carriageMaterial = material(0x5c606b, 0.5, 0.7);
+				carriage = new THREE.Mesh(carriageGeometry, carriageMaterial);
+				carriage.position.set(GANTRY_X_MIN, GANTRY_Y, 0);
+				scene.add(carriage);
 
 				motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 				reduceMotion = motionQuery.matches;
@@ -291,13 +372,21 @@ export function HeroScene() {
 					clock.previous = now;
 					if (!reduceMotion) {
 						clock.elapsed += delta;
+						const elapsed = clock.elapsed;
 						for (const block of movingBlocks) {
-							block.mesh.position.x =
-								block.baseX +
-								Math.sin(clock.elapsed * block.speed + block.phase) * 0.12;
+							const pose = blockPose(
+								elapsed,
+								block.laneIndex,
+								block.stationIndex,
+							);
+							block.mesh.position.x = pose.x;
+							block.mesh.scale.setScalar(pose.scale);
 						}
-						if (animatedGroup) {
-							animatedGroup.rotation.y = Math.sin(clock.elapsed * 0.22) * 0.018;
+						for (const [laneIndex, uniform] of signalEmissives.entries()) {
+							uniform.value = signalLevel(elapsed, laneIndex);
+						}
+						if (carriage) {
+							carriage.position.x = gantryX(elapsed);
 						}
 					}
 					renderer.render(scene, camera);
