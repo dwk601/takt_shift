@@ -15,6 +15,7 @@ await import("./contract.verify");
 await import("./pages.verify");
 await import("./scaffold.test");
 await import("./persistence.verify");
+await import("./db-open-migrate.verify");
 await import("./format.verify");
 await import("./typecheck.verify");
 await import("./visual-system.verify");

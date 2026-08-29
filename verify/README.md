@@ -23,6 +23,7 @@ and spawns the production listener against a temporary SQLite directory.
 | `contract.verify.ts` | approve sites, tool names, `INVALID_INPUT`, reset/inert gating, purity boundaries, `getSessionUserId()` before store access, auth-free repository |
 | `scaffold.test.ts` | Better Auth/SQLite/Drizzle wiring, scripts, migrations, listener, Docker and npm-only checks |
 | `persistence.verify.ts` | temp-db seed-once, per-user isolation, rejected commands write nothing, pre-reducer validation, reset round-trip, revision durability |
+| `db-open-migrate.verify.ts` | opening the app database (`src/db/index.ts`) migrates a pre-0003 file, backfills `catalog_json`, keeps existing rows, and is idempotent |
 | `format.verify.ts` | Biome configuration and full-repository formatting checks |
 | `typecheck.verify.ts` | `tsc --noEmit` with no exemptions |
 | `visual-system.verify.ts` | tokens, fonts, dialog sibling of inert main, sandbox shell |
@@ -37,3 +38,9 @@ and spawns the production listener against a temporary SQLite directory.
 `persistence.verify.ts` points `DATABASE_URL` at a temporary directory, applies
 the committed `drizzle/` migrations, and exercises the auth-free repository
 (`src/server/sandbox-repo.ts`); it never calls `getSessionUserId()`.
+
+`db-open-migrate.verify.ts` covers the other half: it builds a database stuck at
+migration 0002 and opens it from a **fresh process** (`verify/db-open-probe.ts`,
+spawned with its own `DATABASE_URL`, the way `vite dev` starts), because
+`src/db/index.ts` is a process singleton that reads `DATABASE_URL` at import
+time. `db-open-probe.ts` is a helper, not a suite, and is not in `run-all.ts`.
