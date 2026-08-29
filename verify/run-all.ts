@@ -22,6 +22,7 @@ await import("./typecheck.verify");
 await import("./visual-system.verify");
 await import("./visual-factory.verify");
 await import("./visual-actions.verify");
+await import("./strip-copy-controls.verify");
 await import("./visual-metrics.verify");
 await import("./theme-css.verify");
 await import("./theme-ui.verify");
