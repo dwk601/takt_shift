@@ -26,6 +26,7 @@
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-router": "latest",
     "@tanstack/react-start": "latest",
+    "@types/three": "^0.185.4",
     "better-auth": "^1.7.2",
     "better-sqlite3": "^12.11.1",
     "class-variance-authority": "^0.7.1",
@@ -37,6 +38,7 @@
     "srvx": "^0.12.7",
     "tailwind-merge": "^3.0.2",
     "tailwindcss": "^4.1.18",
+    "three": "^0.185.1",
     "tw-animate-css": "^1.3.6"
   },
   "devDependencies": {

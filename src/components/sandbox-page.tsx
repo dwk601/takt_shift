@@ -98,7 +98,7 @@ export function SandboxPage() {
 	return (
 		<>
 			<main
-				className="page-wrap max-w-[1200px] px-4 py-7 md:px-6 md:py-8 lg:px-8 lg:py-9"
+				className="sandbox-shell page-wrap max-w-[1200px] px-4 py-7 md:px-6 md:py-8 lg:px-8 lg:py-9"
 				onClickCapture={(event) => {
 					const target = event.target;
 					if (!(target instanceof HTMLElement)) return;
@@ -209,7 +209,7 @@ export function SandboxPage() {
 								</p>
 								<Link
 									className="mt-5 inline-flex rounded border border-line bg-surface-raised px-4 py-2.5 text-sm font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
-									to="/scenarios"
+									to="/workspace/scenarios"
 								>
 									Open scenarios
 								</Link>

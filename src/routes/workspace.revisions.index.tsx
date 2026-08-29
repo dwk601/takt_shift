@@ -3,7 +3,7 @@ import { computeKpis } from "../domain/kpi";
 import { MAX_REVISIONS } from "../domain/types";
 import { loadSandbox } from "../server/sandbox";
 
-export const Route = createFileRoute("/revisions/")({
+export const Route = createFileRoute("/workspace/revisions/")({
 	loader: () => loadSandbox(),
 	component: Revisions,
 });
@@ -13,7 +13,7 @@ function Revisions() {
 	const revisions = state.revisions.slice().reverse();
 
 	return (
-		<main className="page-wrap max-w-[1200px] px-4 py-7 md:px-6 md:py-8 lg:px-8 lg:py-9">
+		<main className="sandbox-shell page-wrap max-w-[1200px] px-4 py-7 md:px-6 md:py-8 lg:px-8 lg:py-9">
 			<header className="border-b border-line pb-8">
 				<p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">
 					TAKT / SHIFT
@@ -65,7 +65,7 @@ function Revisions() {
 									<Link
 										className="rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
 										params={{ revisionNumber: String(revision.number) }}
-										to="/revisions/$revisionNumber"
+										to="/workspace/revisions/$revisionNumber"
 									>
 										View revision
 									</Link>

@@ -1,13 +1,18 @@
-import { useRouter } from "@tanstack/react-router";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { authClient } from "../../lib/auth-client";
 
 export default function HeaderUser() {
 	const router = useRouter();
+	const pathname = useRouterState({
+		select: (state) => state.location.pathname,
+	});
 	const { data: session, isPending } = authClient.useSession();
+	const isWorkspaceRoute =
+		pathname === "/workspace" || pathname.startsWith("/workspace/");
 	const [error, setError] = useState<string | null>(null);
 
-	if (isPending) return null;
+	if (isPending || !isWorkspaceRoute) return null;
 	if (!session) {
 		return (
 			<a
@@ -37,7 +42,7 @@ export default function HeaderUser() {
 	}
 
 	return (
-		<div className="flex items-center gap-3 text-sm">
+		<div className="session-chrome flex items-center gap-3 text-sm">
 			<span className="text-fg-muted">{session.user.email}</span>
 			{error && (
 				<span aria-live="polite" className="text-danger" role="alert">

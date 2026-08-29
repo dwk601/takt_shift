@@ -32,7 +32,7 @@ function SignInPage() {
 			}
 
 			await router.invalidate();
-			await router.navigate({ to: "/" });
+			await router.navigate({ to: "/workspace" });
 		} catch (caught) {
 			setError(
 				caught instanceof Error ? caught.message : "Authentication failed.",
@@ -48,8 +48,8 @@ function SignInPage() {
 	}
 
 	return (
-		<main className="flex min-h-screen items-center justify-center bg-canvas p-6">
-			<section className="w-full max-w-md rounded border border-line bg-surface p-6 text-fg sm:p-8">
+		<main className="auth-page flex min-h-[100dvh] items-center justify-center bg-canvas p-6">
+			<section className="auth-panel w-full max-w-md rounded border border-line bg-surface p-6 text-fg sm:p-8">
 				<p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">
 					TAKT / SHIFT
 				</p>

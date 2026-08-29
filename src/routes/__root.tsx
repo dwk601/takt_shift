@@ -1,8 +1,15 @@
-import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
+import {
+	createRootRoute,
+	HeadContent,
+	Link,
+	Scripts,
+	useRouterState,
+} from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { createContext, useContext, useState } from "react";
 import { AppNav } from "../components/app-nav";
 import { AppStatus } from "../components/app-status";
+import { ThemeToggle } from "../components/theme-toggle";
 import HeaderUser from "../integrations/auth/header-user";
 import { THEME_INIT_SCRIPT } from "../lib/theme";
 import appCss from "../styles.css?url";
@@ -75,6 +82,11 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: ReactNode }) {
 	const [inReview, setInReview] = useState(false);
+	const pathname = useRouterState({
+		select: (state) => state.location.pathname,
+	});
+	const isWorkspaceRoute =
+		pathname === "/workspace" || pathname.startsWith("/workspace/");
 
 	return (
 		<html lang="en" suppressHydrationWarning>
@@ -87,11 +99,23 @@ function RootDocument({ children }: { children: ReactNode }) {
 				<ReviewBoundaryContext.Provider value={{ setInReview }}>
 					<header
 						aria-hidden={inReview}
-						className="mx-auto flex w-full max-w-[1200px] justify-between gap-4 px-4 py-3 md:px-6 lg:px-8"
+						className="app-chrome mx-auto flex w-full max-w-[1200px] justify-between gap-4 px-4 py-3 md:px-6 lg:px-8"
 						inert={inReview}
 					>
-						<AppNav />
-						<HeaderUser />
+						{isWorkspaceRoute ? (
+							<AppNav />
+						) : (
+							<Link
+								className="app-brand rounded px-2 py-2 text-sm font-semibold tracking-[-0.01em] text-fg outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+								to="/"
+							>
+								takt_shift
+							</Link>
+						)}
+						<div className="flex items-center gap-3">
+							{!isWorkspaceRoute && <ThemeToggle />}
+							<HeaderUser />
+						</div>
 					</header>
 					{children}
 					<Scripts />

@@ -7,26 +7,26 @@ const activeLinkClass =
 
 export function AppNav() {
 	return (
-		<nav aria-label="Primary" className="flex items-center gap-1">
+		<nav aria-label="Primary" className="app-nav flex items-center gap-1">
 			<Link
 				activeOptions={{ exact: true }}
 				activeProps={{ className: activeLinkClass }}
 				className={linkClass}
-				to="/"
+				to="/workspace"
 			>
 				Workspace
 			</Link>
 			<Link
 				activeProps={{ className: activeLinkClass }}
 				className={linkClass}
-				to="/scenarios"
+				to="/workspace/scenarios"
 			>
 				Scenarios
 			</Link>
 			<Link
 				activeProps={{ className: activeLinkClass }}
 				className={linkClass}
-				to="/revisions"
+				to="/workspace/revisions"
 			>
 				Revisions
 			</Link>

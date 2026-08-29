@@ -9,7 +9,7 @@ import {
 } from "../domain/selectors";
 import { loadSandbox } from "../server/sandbox";
 
-export const Route = createFileRoute("/revisions/$revisionNumber")({
+export const Route = createFileRoute("/workspace/revisions/$revisionNumber")({
 	loader: async ({ params }) => {
 		const state = await loadSandbox();
 		const revision = revisionByNumber(state, Number(params.revisionNumber));
@@ -24,11 +24,11 @@ function RevisionDetail() {
 	const previous = previousRevision(state, revision.number);
 
 	return (
-		<main className="page-wrap max-w-[1200px] px-4 py-7 md:px-6 md:py-8 lg:px-8 lg:py-9">
+		<main className="sandbox-shell page-wrap max-w-[1200px] px-4 py-7 md:px-6 md:py-8 lg:px-8 lg:py-9">
 			<header className="border-b border-line pb-8">
 				<Link
 					className="text-sm font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
-					to="/revisions"
+					to="/workspace/revisions"
 				>
 					← Revision history
 				</Link>

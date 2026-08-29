@@ -10,30 +10,16 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as RevisionsIndexRouteImport } from './routes/revisions.index'
-import { Route as RevisionsRevisionNumberRouteImport } from './routes/revisions.$revisionNumber'
-import { Route as ScenariosIndexRouteImport } from './routes/scenarios.index'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
+import { Route as WorkspaceIndexRouteImport } from './routes/workspace.index'
+import { Route as WorkspaceScenariosRouteImport } from './routes/workspace.scenarios'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as WorkspaceRevisionsIndexRouteImport } from './routes/workspace.revisions.index'
+import { Route as WorkspaceRevisionsRevisionNumberRouteImport } from './routes/workspace.revisions.$revisionNumber'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RevisionsIndexRoute = RevisionsIndexRouteImport.update({
-  id: '/revisions/',
-  path: '/revisions/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RevisionsRevisionNumberRoute = RevisionsRevisionNumberRouteImport.update({
-  id: '/revisions/$revisionNumber',
-  path: '/revisions/$revisionNumber',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ScenariosIndexRoute = ScenariosIndexRouteImport.update({
-  id: '/scenarios/',
-  path: '/scenarios/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInSplatRoute = SignInSplatRouteImport.update({
@@ -41,71 +27,99 @@ const SignInSplatRoute = SignInSplatRouteImport.update({
   path: '/sign-in/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkspaceIndexRoute = WorkspaceIndexRouteImport.update({
+  id: '/workspace/',
+  path: '/workspace/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceScenariosRoute = WorkspaceScenariosRouteImport.update({
+  id: '/workspace/scenarios',
+  path: '/workspace/scenarios',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkspaceRevisionsIndexRoute = WorkspaceRevisionsIndexRouteImport.update({
+  id: '/workspace/revisions/',
+  path: '/workspace/revisions/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkspaceRevisionsRevisionNumberRoute =
+  WorkspaceRevisionsRevisionNumberRouteImport.update({
+    id: '/workspace/revisions/$revisionNumber',
+    path: '/workspace/revisions/$revisionNumber',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/revisions/$revisionNumber': typeof RevisionsRevisionNumberRoute
   '/sign-in/$': typeof SignInSplatRoute
-  '/revisions/': typeof RevisionsIndexRoute
-  '/scenarios/': typeof ScenariosIndexRoute
+  '/workspace/scenarios': typeof WorkspaceScenariosRoute
+  '/workspace/': typeof WorkspaceIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/workspace/revisions/$revisionNumber': typeof WorkspaceRevisionsRevisionNumberRoute
+  '/workspace/revisions/': typeof WorkspaceRevisionsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/revisions/$revisionNumber': typeof RevisionsRevisionNumberRoute
   '/sign-in/$': typeof SignInSplatRoute
-  '/revisions': typeof RevisionsIndexRoute
-  '/scenarios': typeof ScenariosIndexRoute
+  '/workspace/scenarios': typeof WorkspaceScenariosRoute
+  '/workspace': typeof WorkspaceIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/workspace/revisions/$revisionNumber': typeof WorkspaceRevisionsRevisionNumberRoute
+  '/workspace/revisions': typeof WorkspaceRevisionsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/revisions/$revisionNumber': typeof RevisionsRevisionNumberRoute
   '/sign-in/$': typeof SignInSplatRoute
-  '/revisions/': typeof RevisionsIndexRoute
-  '/scenarios/': typeof ScenariosIndexRoute
+  '/workspace/scenarios': typeof WorkspaceScenariosRoute
+  '/workspace/': typeof WorkspaceIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/workspace/revisions/$revisionNumber': typeof WorkspaceRevisionsRevisionNumberRoute
+  '/workspace/revisions/': typeof WorkspaceRevisionsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/revisions/$revisionNumber'
     | '/sign-in/$'
-    | '/revisions/'
-    | '/scenarios/'
+    | '/workspace/scenarios'
+    | '/workspace/'
     | '/api/auth/$'
+    | '/workspace/revisions/$revisionNumber'
+    | '/workspace/revisions/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/revisions/$revisionNumber'
     | '/sign-in/$'
-    | '/revisions'
-    | '/scenarios'
+    | '/workspace/scenarios'
+    | '/workspace'
     | '/api/auth/$'
+    | '/workspace/revisions/$revisionNumber'
+    | '/workspace/revisions'
   id:
     | '__root__'
     | '/'
-    | '/revisions/$revisionNumber'
     | '/sign-in/$'
-    | '/revisions/'
-    | '/scenarios/'
+    | '/workspace/scenarios'
+    | '/workspace/'
     | '/api/auth/$'
+    | '/workspace/revisions/$revisionNumber'
+    | '/workspace/revisions/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  RevisionsRevisionNumberRoute: typeof RevisionsRevisionNumberRoute
   SignInSplatRoute: typeof SignInSplatRoute
-  RevisionsIndexRoute: typeof RevisionsIndexRoute
-  ScenariosIndexRoute: typeof ScenariosIndexRoute
+  WorkspaceScenariosRoute: typeof WorkspaceScenariosRoute
+  WorkspaceIndexRoute: typeof WorkspaceIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  WorkspaceRevisionsRevisionNumberRoute: typeof WorkspaceRevisionsRevisionNumberRoute
+  WorkspaceRevisionsIndexRoute: typeof WorkspaceRevisionsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -117,32 +131,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/revisions/': {
-      id: '/revisions/'
-      path: '/revisions'
-      fullPath: '/revisions/'
-      preLoaderRoute: typeof RevisionsIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/revisions/$revisionNumber': {
-      id: '/revisions/$revisionNumber'
-      path: '/revisions/$revisionNumber'
-      fullPath: '/revisions/$revisionNumber'
-      preLoaderRoute: typeof RevisionsRevisionNumberRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/scenarios/': {
-      id: '/scenarios/'
-      path: '/scenarios'
-      fullPath: '/scenarios/'
-      preLoaderRoute: typeof ScenariosIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/sign-in/$': {
       id: '/sign-in/$'
       path: '/sign-in/$'
       fullPath: '/sign-in/$'
       preLoaderRoute: typeof SignInSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/': {
+      id: '/workspace/'
+      path: '/workspace'
+      fullPath: '/workspace/'
+      preLoaderRoute: typeof WorkspaceIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/scenarios': {
+      id: '/workspace/scenarios'
+      path: '/workspace/scenarios'
+      fullPath: '/workspace/scenarios'
+      preLoaderRoute: typeof WorkspaceScenariosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/auth/$': {
@@ -152,16 +159,31 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/workspace/revisions/': {
+      id: '/workspace/revisions/'
+      path: '/workspace/revisions'
+      fullPath: '/workspace/revisions/'
+      preLoaderRoute: typeof WorkspaceRevisionsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workspace/revisions/$revisionNumber': {
+      id: '/workspace/revisions/$revisionNumber'
+      path: '/workspace/revisions/$revisionNumber'
+      fullPath: '/workspace/revisions/$revisionNumber'
+      preLoaderRoute: typeof WorkspaceRevisionsRevisionNumberRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  RevisionsRevisionNumberRoute: RevisionsRevisionNumberRoute,
   SignInSplatRoute: SignInSplatRoute,
-  RevisionsIndexRoute: RevisionsIndexRoute,
-  ScenariosIndexRoute: ScenariosIndexRoute,
+  WorkspaceScenariosRoute: WorkspaceScenariosRoute,
+  WorkspaceIndexRoute: WorkspaceIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  WorkspaceRevisionsRevisionNumberRoute: WorkspaceRevisionsRevisionNumberRoute,
+  WorkspaceRevisionsIndexRoute: WorkspaceRevisionsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

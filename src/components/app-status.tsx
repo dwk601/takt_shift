@@ -16,18 +16,18 @@ export function AppStatus({ kind }: AppStatusProps) {
 				<h1 className="mt-3 text-2xl font-semibold tracking-tight">
 					{isNotFound
 						? "That page is not on the schedule."
-						: "We could not load the sandbox."}
+						: "We could not load the workspace."}
 				</h1>
 				<p className="mt-3 max-w-lg text-sm leading-6 text-fg-muted">
 					{isNotFound
-						? "The address may be out of date. Return to the sandbox and pick up where you left off."
-						: "Something went wrong while opening this view. Return home and try again."}
+						? "The address may be out of date. Return to the workspace and pick up where you left off."
+						: "Something went wrong while opening this workspace. Return to the workspace and try again."}
 				</p>
 				<Link
 					className="mt-6 inline-flex rounded border border-line bg-surface-raised px-4 py-2.5 text-sm font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
-					to="/"
+					to="/workspace"
 				>
-					Return to sandbox
+					Return to workspace
 				</Link>
 			</section>
 		</main>

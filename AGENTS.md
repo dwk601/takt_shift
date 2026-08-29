@@ -8,7 +8,7 @@ A signed-in human (and a browser agent, through the same UI) can inspect a synth
 
 ## Repo state
 
-The scheduling sandbox (domain, reducer, WebMCP, UI, `verify/`) and its Better Auth + Drizzle/SQLite persistence are implemented. Server/SQLite is the source of truth; the client store is only a cache of the last server snapshot. Auth and persistence restore is done. Clerk is gone and must not be reintroduced.
+The scheduling sandbox (domain, reducer, WebMCP, UI, `verify/`) and its Better Auth + Drizzle/SQLite persistence are implemented. `/` is the public landing; the sandbox is `/workspace`. Server/SQLite is the source of truth; the client store is only a cache of the last server snapshot. Auth and persistence restore is done. Clerk is gone and must not be reintroduced.
 
 ## Invariants
 
@@ -47,6 +47,7 @@ Load from `.agents/skills/<name>/SKILL.md`:
 | `auth-better-auth` | touching Better Auth, sessions, `userId`, sign-in/out, or protecting routes / server functions |
 | `webmcp-tools` | adding, renaming, or removing a WebMCP tool, changing tool schemas, or touching registration lifecycle |
 | `approval-gate` | touching review-request, the approval dialog, commit, revision increment, or reset |
+| `landing-page` | touching the public landing, the WebGPU hero, or landing/chrome styling |
 
 Taste / image-gen skills may also live under `.agents/skills/`. They are third-party; do not treat them as product law and do not list them here.
 

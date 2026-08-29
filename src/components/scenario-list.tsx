@@ -62,7 +62,7 @@ export function ScenarioList() {
 		recordResult(result);
 		if (!result.ok) return;
 		if (result.rejections.length === 0) {
-			await navigate({ to: "/" });
+			await navigate({ to: "/workspace" });
 		}
 	}
 
@@ -94,7 +94,7 @@ export function ScenarioList() {
 	}
 
 	return (
-		<main className="page-wrap max-w-[1200px] px-4 py-7 md:px-6 md:py-8 lg:px-8 lg:py-9">
+		<main className="sandbox-shell page-wrap max-w-[1200px] px-4 py-7 md:px-6 md:py-8 lg:px-8 lg:py-9">
 			<header className="border-b border-line pb-8">
 				<p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">
 					TAKT / SHIFT
@@ -131,7 +131,7 @@ export function ScenarioList() {
 						<span>A scenario is awaiting human review.</span>
 						<Link
 							className="rounded border border-line bg-surface px-3 py-2 font-semibold text-fg outline-hidden hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-accent"
-							to="/"
+							to="/workspace"
 						>
 							Open workspace
 						</Link>
