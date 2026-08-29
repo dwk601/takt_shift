@@ -668,6 +668,44 @@ test("reducer: reset_sandbox deep-equals createInitialState() after a commit", (
 	);
 });
 
+test("reducer: commands read the catalog off state, not the fixture", () => {
+	const state = draftState();
+	const dot101 = state.catalog.orders.find((order) => order.id === "DOT-101");
+	assert.ok(dot101);
+	dot101.durationMinutes = 15;
+
+	const result = reducer(state, MOVE);
+	assert.deepEqual(result.rejections, []);
+	const scenario = result.state.scenarios[0];
+	assert.ok(scenario);
+	const moved = scenario.schedule.placements.find(
+		(placement) => placement.orderId === "DOT-101",
+	);
+	assert.ok(moved);
+	assert.equal(moved.machineId, "LINE-B");
+	assert.equal(
+		moved.endMinute - moved.startMinute,
+		15,
+		"the move is timed from state.catalog, not the frozen fixture",
+	);
+	assert.deepEqual(
+		result.state.catalog,
+		state.catalog,
+		"a move never rewrites the catalog",
+	);
+});
+
+test("reducer: reset_sandbox restores the seed catalog", () => {
+	const state = draftState();
+	state.catalog.orders = state.catalog.orders.filter(
+		(order) => order.id !== "DOT-110",
+	);
+	state.catalog.calendar.shiftEndMinute = 60;
+	const reset = reducer(state, RESET).state;
+	assert.deepEqual(reset.catalog, createInitialState().catalog);
+	assert.deepEqual(reset, createInitialState());
+});
+
 test("reducer: no KPI or diff values are stored on state", () => {
 	let state = createInitialState();
 	state = reducer(state, CREATE).state;
@@ -692,6 +730,7 @@ test("reducer: no KPI or diff values are stored on state", () => {
 	}
 	assert.deepEqual(Object.keys(state).sort(), [
 		"activeScenarioId",
+		"catalog",
 		"committed",
 		"revision",
 		"revisions",

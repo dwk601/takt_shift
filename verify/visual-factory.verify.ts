@@ -301,8 +301,8 @@ test("board: the three machine tracks are a responsive 1 / 3 column grid", () =>
 		`${tracksPath}: tracks are bordered rounded (4px) columns`,
 	);
 	assert.ok(
-		/factoryFixture\.machines\.map/.test(tracks),
-		`${tracksPath}: one track per fixture machine`,
+		/catalog\.machines\.map/.test(tracks),
+		`${tracksPath}: one track per machine in the supplied catalog`,
 	);
 });
 
@@ -333,8 +333,10 @@ test("board: the scenario board renders the shared schedule board", () => {
 		`${boardPath}: the line tracks come from the shared schedule board`,
 	);
 	assert.ok(
-		/<ScheduleBoard\s+schedule=\{scenario\.schedule\}/.test(board),
-		`${boardPath}: the board must render the active scenario's schedule`,
+		/<ScheduleBoard\s+catalog=\{catalog\}\s+schedule=\{scenario\.schedule\}/.test(
+			board,
+		),
+		`${boardPath}: the board must render the active scenario's schedule against the catalog it is handed`,
 	);
 	assert.ok(
 		/export function ScheduleBoard/.test(tracks),
@@ -464,15 +466,22 @@ test("both: presentation-only rebuild introduced no non-determinism", () => {
 	}
 });
 
-test("both: the files still live in src/components and import the fixture", () => {
+test("both: the files live in src/components and read the catalog, not the fixture", () => {
 	assert.ok(
 		componentsRoot.endsWith("src/components"),
 		"components root resolves under src",
 	);
 	for (const [relPath, source] of bothFiles) {
+		assert.equal(
+			/from "\.\.\/domain\/fixture"|factoryFixture|FACTORY_FIXTURE|SEED_CATALOG/.test(
+				source,
+			),
+			false,
+			`${relPath}: reads the catalog from state/props, not the fixture`,
+		);
 		assert.ok(
-			/from "\.\.\/domain\/fixture"/.test(source),
-			`${relPath}: still reads the synthetic factory fixture`,
+			/state\.catalog\b|\bcatalog\.(machines|orders|calendar)\b/.test(source),
+			`${relPath}: renders the catalog it is handed`,
 		);
 	}
 });

@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { createInitialState, FACTORY_FIXTURE } from "#/domain/fixture";
+import {
+	createInitialState,
+	FACTORY_FIXTURE,
+	SEED_CATALOG,
+} from "#/domain/fixture";
 import type { Placement } from "#/domain/types";
 import { run, test } from "./harness";
 
@@ -135,12 +139,65 @@ test("createInitialState: status committed, revision 1, no scenario", () => {
 	assert.deepEqual(state.committed.schedule.placements, EXPECTED_BASELINE);
 	assert.deepEqual(Object.keys(state).sort(), [
 		"activeScenarioId",
+		"catalog",
 		"committed",
 		"revision",
 		"revisions",
 		"scenarios",
 		"status",
 	]);
+});
+
+test("fixture: SEED_CATALOG is frozen all the way down", () => {
+	assert.equal(Object.isFrozen(SEED_CATALOG), true);
+	assert.throws(() => {
+		(SEED_CATALOG as unknown as { machines: unknown }).machines = [];
+	}, TypeError);
+	assert.throws(() => {
+		(SEED_CATALOG.orders[0] as unknown as { color: string }).color = "pink";
+	}, TypeError);
+	assert.throws(() => {
+		(SEED_CATALOG.machines as unknown as unknown[]).push({});
+	}, TypeError);
+	assert.throws(() => {
+		(
+			SEED_CATALOG.calendar as unknown as { shiftEndMinute: number }
+		).shiftEndMinute = 1;
+	}, TypeError);
+	assert.deepEqual(Object.keys(SEED_CATALOG).sort(), [
+		"calendar",
+		"machines",
+		"orders",
+	]);
+	assert.deepEqual(SEED_CATALOG.machines, FACTORY_FIXTURE.machines);
+	assert.deepEqual(SEED_CATALOG.orders, FACTORY_FIXTURE.orders);
+	assert.deepEqual(SEED_CATALOG.calendar, FACTORY_FIXTURE.calendar);
+});
+
+test("createInitialState: catalog deep-equals SEED_CATALOG without aliasing it", () => {
+	const state = createInitialState();
+	assert.deepEqual(state.catalog, SEED_CATALOG);
+	assert.notEqual(
+		state.catalog,
+		SEED_CATALOG,
+		"the per-user catalog must not be the frozen seed object",
+	);
+	assert.notEqual(state.catalog.machines, SEED_CATALOG.machines);
+	assert.notEqual(state.catalog.orders, SEED_CATALOG.orders);
+	assert.notEqual(state.catalog.calendar, SEED_CATALOG.calendar);
+	assert.notEqual(state.catalog.machines[0], SEED_CATALOG.machines[0]);
+	assert.notEqual(state.catalog.orders[0], SEED_CATALOG.orders[0]);
+	assert.equal(Object.isFrozen(state.catalog), false);
+	assert.equal(Object.isFrozen(state.catalog.orders[0]), false);
+
+	const second = createInitialState();
+	assert.notEqual(state.catalog, second.catalog, "two calls share no catalog");
+
+	state.catalog.orders[0].durationMinutes = 999;
+	state.catalog.calendar.shiftEndMinute = 1;
+	assert.equal(SEED_CATALOG.orders[0].durationMinutes, 60);
+	assert.equal(SEED_CATALOG.calendar.shiftEndMinute, 480);
+	assert.deepEqual(createInitialState().catalog, SEED_CATALOG);
 });
 
 test("createInitialState: the history is exactly the baseline revision", () => {

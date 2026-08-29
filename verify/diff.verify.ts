@@ -8,6 +8,7 @@ import {
 	codes,
 	draftScenario,
 	scheduleOf,
+	seedCatalog,
 	withPlacement,
 } from "./support";
 
@@ -28,6 +29,7 @@ test("diff: every KPI key is present even when the delta is zero", () => {
 	const diff = diffAgainstBaseline(
 		draftScenario(scheduleOf(baselinePlacements())),
 		baselineRevision(),
+		seedCatalog(),
 	);
 	assert.deepEqual(Object.keys(diff.kpis).sort(), [...KPI_KEYS].sort());
 	for (const key of KPI_KEYS) {
@@ -48,6 +50,7 @@ test("diff: baseline vs baseline reports the spec KPI values", () => {
 	const diff = diffAgainstBaseline(
 		draftScenario(scheduleOf(baselinePlacements())),
 		baselineRevision(),
+		seedCatalog(),
 	);
 	assert.equal(diff.kpis.makespanMinutes.before, 315);
 	assert.equal(diff.kpis.overtimeMinutes.before, 0);
@@ -59,8 +62,9 @@ test("diff: baseline vs baseline reports the spec KPI values", () => {
 test("diff: delta is after - before", () => {
 	const scenario = optimize(
 		draftScenario(scheduleOf(baselinePlacements())),
+		seedCatalog(),
 	).scenario;
-	const diff = diffAgainstBaseline(scenario, baselineRevision());
+	const diff = diffAgainstBaseline(scenario, baselineRevision(), seedCatalog());
 	for (const key of KPI_KEYS) {
 		const metric = diff.kpis[key];
 		assert.equal(
@@ -84,19 +88,19 @@ test("diff: a worse scenario produces a positive overtime delta", () => {
 			}),
 		),
 	);
-	const diff = diffAgainstBaseline(scenario, baselineRevision());
+	const diff = diffAgainstBaseline(scenario, baselineRevision(), seedCatalog());
 	assert.equal(diff.kpis.overtimeMinutes.before, 0);
 	assert.equal(diff.kpis.overtimeMinutes.after, 45);
 	assert.equal(diff.kpis.overtimeMinutes.delta, 45);
 });
 
 test("diff: a moved order is listed with kind moved and both positions", () => {
-	const scenario = placeOrder(draftScenario(scheduleOf(baselinePlacements())), {
-		orderId: "DOT-101",
-		machineId: "LINE-B",
-		beforeOrderId: null,
-	}).scenario;
-	const diff = diffAgainstBaseline(scenario, baselineRevision());
+	const scenario = placeOrder(
+		draftScenario(scheduleOf(baselinePlacements())),
+		{ orderId: "DOT-101", machineId: "LINE-B", beforeOrderId: null },
+		seedCatalog(),
+	).scenario;
+	const diff = diffAgainstBaseline(scenario, baselineRevision(), seedCatalog());
 	const change = diff.changes.find((entry) => entry.orderId === "DOT-101");
 	assert.ok(change, "DOT-101 appears in changes");
 	assert.equal(change.kind, "moved");
@@ -109,12 +113,12 @@ test("diff: a moved order is listed with kind moved and both positions", () => {
 });
 
 test("diff: a resequenced order is listed with kind resequenced", () => {
-	const scenario = placeOrder(draftScenario(scheduleOf(baselinePlacements())), {
-		orderId: "DOT-106",
-		machineId: "LINE-A",
-		beforeOrderId: "DOT-101",
-	}).scenario;
-	const diff = diffAgainstBaseline(scenario, baselineRevision());
+	const scenario = placeOrder(
+		draftScenario(scheduleOf(baselinePlacements())),
+		{ orderId: "DOT-106", machineId: "LINE-A", beforeOrderId: "DOT-101" },
+		seedCatalog(),
+	).scenario;
+	const diff = diffAgainstBaseline(scenario, baselineRevision(), seedCatalog());
 	const change = diff.changes.find((entry) => entry.orderId === "DOT-106");
 	assert.ok(change, "DOT-106 appears in changes");
 	assert.equal(change.kind, "resequenced");
@@ -132,7 +136,7 @@ test("diff: a protected order in the changed set surfaces PROTECTED_ORDER_MOVED"
 			}),
 		),
 	);
-	const diff = diffAgainstBaseline(scenario, baselineRevision());
+	const diff = diffAgainstBaseline(scenario, baselineRevision(), seedCatalog());
 	assert.ok(
 		diff.changes.some((change) => change.orderId === "DOT-104"),
 		"the protected order is still listed as a change",
@@ -160,7 +164,7 @@ test("diff: is read-only — no repair, no mutation", () => {
 	const baseline = baselineRevision();
 	const scenarioSnapshot = JSON.stringify(scenario);
 	const baselineSnapshot = JSON.stringify(baseline);
-	diffAgainstBaseline(scenario, baseline);
+	diffAgainstBaseline(scenario, baseline, seedCatalog());
 	assert.equal(JSON.stringify(scenario), scenarioSnapshot);
 	assert.equal(JSON.stringify(baseline), baselineSnapshot);
 });
@@ -168,11 +172,56 @@ test("diff: is read-only — no repair, no mutation", () => {
 test("diff: is deterministic and JSON-serializable", () => {
 	const scenario = optimize(
 		draftScenario(scheduleOf(baselinePlacements())),
+		seedCatalog(),
 	).scenario;
-	const first = diffAgainstBaseline(scenario, baselineRevision());
-	const second = diffAgainstBaseline(scenario, baselineRevision());
+	const first = diffAgainstBaseline(scenario, baselineRevision(), seedCatalog());
+	const second = diffAgainstBaseline(scenario, baselineRevision(), seedCatalog());
 	assert.deepEqual(first, second);
 	assert.deepEqual(JSON.parse(JSON.stringify(first)), first);
+});
+
+test("diff: KPIs and violations follow the supplied catalog", () => {
+	const catalog = seedCatalog();
+	catalog.calendar.shiftEndMinute = 200;
+	const dot104 = catalog.orders.find((order) => order.id === "DOT-104");
+	assert.ok(dot104);
+	dot104.protected = false;
+
+	const scenario = draftScenario(
+		scheduleOf(
+			withPlacement(baselinePlacements(), "DOT-104", {
+				machineId: "LINE-A",
+				startMinute: 225,
+				endMinute: 345,
+			}),
+		),
+	);
+	const diff = diffAgainstBaseline(scenario, baselineRevision(), catalog);
+	// LINE-A 225 (+25), LINE-B 210 (+10), LINE-C 315 (+115) past minute 200.
+	assert.equal(diff.kpis.overtimeMinutes.before, 150);
+	assert.equal(diff.kpis.overtimeMinutes.after, 145 + 10 + 115);
+	assert.ok(
+		diff.changes.some((change) => change.orderId === "DOT-104"),
+		"the move is still reported as a change",
+	);
+	assert.deepEqual(
+		codes(diff.violations),
+		[],
+		"an unprotected DOT-104 in the supplied catalog raises no violation",
+	);
+
+	const seedDiff = diffAgainstBaseline(
+		scenario,
+		baselineRevision(),
+		seedCatalog(),
+	);
+	assert.equal(seedDiff.kpis.overtimeMinutes.before, 0);
+	assert.ok(
+		seedDiff.violations.some(
+			(violation) => violation.code === "PROTECTED_ORDER_MOVED",
+		),
+		"the seed catalog still protects DOT-104",
+	);
 });
 
 test("diff: diffs against the passed baseline revision, not the fixture", () => {
@@ -188,7 +237,7 @@ test("diff: diffs against the passed baseline revision, not the fixture", () => 
 	const scenario = draftScenario(scheduleOf(baselinePlacements()), {
 		branchedFromRevision: 2,
 	});
-	const diff = diffAgainstBaseline(scenario, committedRevision);
+	const diff = diffAgainstBaseline(scenario, committedRevision, seedCatalog());
 	assert.equal(scenario.branchedFromRevision, committedRevision.number);
 	assert.deepEqual(diff.changes, []);
 });

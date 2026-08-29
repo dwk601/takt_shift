@@ -1,5 +1,6 @@
-import { baselineSchedule } from "#/domain/fixture";
+import { baselineSchedule, SEED_CATALOG } from "#/domain/fixture";
 import type {
+	FactoryCatalog,
 	Placement,
 	SandboxState,
 	Scenario,
@@ -8,6 +9,11 @@ import type {
 
 export function clone<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** A mutable clone of the seed catalog, never the frozen fixture itself. */
+export function seedCatalog(): FactoryCatalog {
+	return clone(SEED_CATALOG) as FactoryCatalog;
 }
 
 export function baselinePlacements(): Placement[] {
@@ -34,6 +40,7 @@ export function draftScenario(
 
 export function draftState(schedule: Schedule): SandboxState {
 	return {
+		catalog: seedCatalog(),
 		status: "draft",
 		revision: 1,
 		committed: { number: 1, schedule: clone(baselineSchedule) },
@@ -47,6 +54,7 @@ export function draftState(schedule: Schedule): SandboxState {
 export function committedState(): SandboxState {
 	const baseline = { number: 1, schedule: clone(baselineSchedule) };
 	return {
+		catalog: seedCatalog(),
 		status: "committed",
 		revision: 1,
 		committed: baseline,

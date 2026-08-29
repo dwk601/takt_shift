@@ -24,6 +24,7 @@ import type {
 	Schedule,
 } from "#/domain/types";
 import { run, test } from "./harness";
+import { seedCatalog } from "./support";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -104,6 +105,7 @@ function stateOf(
 		schedule: scenarioSchedule,
 	};
 	return {
+		catalog: seedCatalog(),
 		status,
 		revision: 1,
 		committed: { number: 1, schedule: committedSchedule },
@@ -117,7 +119,11 @@ function renderComparison(state: SandboxState): string {
 	const scenario = state.scenarios[0];
 	if (!scenario || state.status === "committed") return "";
 	return renderToStaticMarkup(
-		createElement(ComparisonView, { scenario, baseline: state.committed }),
+		createElement(ComparisonView, {
+			scenario,
+			baseline: state.committed,
+			catalog: state.catalog,
+		}),
 	);
 }
 
@@ -177,8 +183,13 @@ function assertTone(
 test("kpi-panel: still derives values from computeKpis(schedule)", () => {
 	assert.match(
 		kpiPanelSource,
-		/computeKpis\(\s*schedule\s*\)/,
-		"kpi-panel must keep calling computeKpis(schedule)",
+		/computeKpis\(\s*schedule\s*,\s*catalog\s*,?\s*\)/,
+		"kpi-panel must call computeKpis(schedule, catalog)",
+	);
+	assert.match(
+		kpiPanelSource,
+		/catalog:\s*FactoryCatalog;/,
+		"kpi-panel takes the catalog as a required prop",
 	);
 	assert.match(
 		kpiPanelSource,
@@ -189,7 +200,10 @@ test("kpi-panel: still derives values from computeKpis(schedule)", () => {
 
 test("kpi-panel: renders all five KPI labels with domain values", () => {
 	const markup = renderToStaticMarkup(
-		createElement(KpiPanel, { schedule: BUSY_SCHEDULE }),
+		createElement(KpiPanel, {
+			schedule: BUSY_SCHEDULE,
+			catalog: seedCatalog(),
+		}),
 	);
 	for (const label of KPI_LABELS) {
 		assert.ok(
@@ -197,7 +211,7 @@ test("kpi-panel: renders all five KPI labels with domain values", () => {
 			`kpi-panel must render the "${label}" label`,
 		);
 	}
-	const kpis = computeKpis(BUSY_SCHEDULE);
+	const kpis = computeKpis(BUSY_SCHEDULE, seedCatalog());
 	for (const [label, value] of [
 		["Makespan", kpis.makespanMinutes],
 		["Overtime", kpis.overtimeMinutes],
@@ -227,7 +241,10 @@ test("kpi-panel: values use font-mono", () => {
 		"kpi-panel must render domain numbers in font-mono",
 	);
 	const markup = renderToStaticMarkup(
-		createElement(KpiPanel, { schedule: LEAN_SCHEDULE }),
+		createElement(KpiPanel, {
+			schedule: LEAN_SCHEDULE,
+			catalog: seedCatalog(),
+		}),
 	);
 	const monoClassLists = classLists(markup).filter((list) =>
 		list.split(/\s+/).includes("font-mono"),
@@ -268,19 +285,19 @@ test("comparison-view: still diffs against the committed baseline", () => {
 	// it; what may not change is that it diffs a scenario against a revision.
 	assert.match(
 		comparisonSource,
-		/diffAgainstBaseline\(\s*scenario\s*,\s*baseline\s*,?\s*\)/,
-		"comparison-view must diff its scenario prop against its baseline prop",
+		/diffAgainstBaseline\(\s*scenario\s*,\s*baseline\s*,\s*catalog\s*,?\s*\)/,
+		"comparison-view must diff its scenario prop against its baseline prop, using its catalog prop",
 	);
 	assert.match(
 		comparisonSource,
-		/scenario:\s*Scenario;[\s\S]{0,80}baseline:\s*Revision;/,
-		"the props are a Scenario and the Revision it is measured against",
+		/scenario:\s*Scenario;[\s\S]{0,80}baseline:\s*Revision;[\s\S]{0,80}catalog:\s*FactoryCatalog;/,
+		"the props are a Scenario, the Revision it is measured against, and the catalog they are read through",
 	);
 	const page = readSource("src/components/sandbox-page.tsx");
 	assert.match(
 		page,
-		/<ComparisonView\s+scenario=\{scenario\}\s+baseline=\{state\.committed\}/,
-		"the sandbox page must still compare the active scenario to state.committed",
+		/<ComparisonView\s+scenario=\{scenario\}\s+baseline=\{state\.committed\}\s+catalog=\{state\.catalog\}/,
+		"the sandbox page must still compare the active scenario to state.committed, through state.catalog",
 	);
 });
 
@@ -489,9 +506,10 @@ test("domain: diff.ts keeps delta as the raw after - before", () => {
 			schedule: BUSY_SCHEDULE,
 		},
 		{ number: 1, schedule: LEAN_SCHEDULE },
+		seedCatalog(),
 	);
-	const before = computeKpis(LEAN_SCHEDULE);
-	const after = computeKpis(BUSY_SCHEDULE);
+	const before = computeKpis(LEAN_SCHEDULE, seedCatalog());
+	const after = computeKpis(BUSY_SCHEDULE, seedCatalog());
 	for (const key of KPI_KEYS) {
 		const metric = comparison.kpis[key];
 		assert.equal(metric.before, before[key], `${key}.before must be unsigned`);

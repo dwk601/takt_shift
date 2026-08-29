@@ -408,19 +408,25 @@ test("contract: every scenario-scoped tool schema requires scenarioId", () => {
 	);
 });
 
-test("contract: list_factory returns the static catalog, never a committed revision", () => {
+test("contract: list_factory reads the per-user catalog, never a committed revision", () => {
 	const source = read(join(srcRoot, "webmcp/tools.tsx"));
 	const start = source.indexOf('name: "list_factory"');
 	assert.ok(start >= 0, "list_factory is registered");
 	const next = source.indexOf('name: "', start + 'name: "list_factory"'.length);
 	const block = source.slice(start, next < 0 ? source.length : next);
 
-	for (const key of ["machines", "orders", "calendar"]) {
-		assert.ok(block.includes(key), `list_factory still returns ${key}`);
-	}
+	assert.ok(
+		/getState\(\)/.test(block),
+		"list_factory must read the sandbox store snapshot",
+	);
+	assert.ok(
+		/\bstate\.catalog\b/.test(block),
+		"list_factory must return state.catalog, the per-user catalog",
+	);
 	for (const forbidden of [
 		"committedRevision",
 		"committed:",
+		"state.committed",
 		"baseline",
 		"revision",
 		"schedule",
@@ -432,25 +438,50 @@ test("contract: list_factory returns the static catalog, never a committed revis
 		);
 	}
 	assert.equal(
-		/factoryFixture\.baseline|fixture\.baseline|baselineSchedule|baselineRevision/.test(
-			block,
-		),
+		/factoryFixture|FACTORY_FIXTURE|SEED_CATALOG|domain\/fixture/.test(source),
 		false,
-		"list_factory must not read the fixture baseline",
+		"the tool surface must not read the frozen fixture at all",
 	);
 });
 
-test("contract: the unauthenticated tool never leaks per-user sandbox state", () => {
+test("contract: every tool is registered behind the authenticated bootstrap", () => {
 	const source = read(join(srcRoot, "webmcp/tools.tsx"));
-	const start = source.indexOf("function AlwaysTools");
-	assert.ok(start >= 0, "the signed-out tool set is a distinct component");
-	const block = source.slice(start, source.indexOf("function", start + 10));
-	assert.equal(
-		/useScenarioStore|useScenarioSnapshot|getState\(\)|dispatchCommand/.test(
-			block,
-		),
-		false,
-		"signed-out tools must not read or mutate the sandbox store",
+	for (const removed of [/AlwaysTools/, /(?<![A-Za-z])WebMcpBootstrap/]) {
+		assert.equal(
+			removed.test(source),
+			false,
+			`the signed-out tool set is gone; found ${removed.source}`,
+		);
+	}
+	const exported = [...source.matchAll(/export function (\w+)/g)].map(
+		(match) => match[1],
+	);
+	assert.deepEqual(
+		exported,
+		["AuthenticatedWebMcpBootstrap"],
+		`webmcp must export only the authenticated bootstrap, got ${exported.join(", ")}`,
+	);
+
+	const bootstrap = source.slice(
+		source.indexOf("export function AuthenticatedWebMcpBootstrap"),
+	);
+	assert.ok(
+		/authClient\.useSession\(\)/.test(bootstrap),
+		"the bootstrap gates registration on the Better Auth session",
+	);
+	assert.ok(
+		/if\s*\(!ready \|\| isPending \|\| !data\) return null;/.test(bootstrap),
+		"no tool is registered until the runtime is ready and a session exists",
+	);
+
+	// list_factory is now one of the authenticated read tools.
+	const readTools = source.slice(
+		source.indexOf("function AuthenticatedReadTools"),
+		source.indexOf("function CreateScenarioTool"),
+	);
+	assert.ok(
+		readTools.includes('name: "list_factory"'),
+		"list_factory belongs to the authenticated read tools",
 	);
 });
 
@@ -506,11 +537,16 @@ test("contract: every writable route mounts webmcp inside ClientOnly and a Scena
 			source.includes("ClientOnly"),
 			`src/${route} must mount webmcp inside ClientOnly`,
 		);
+		const providerIndex = source.indexOf("<ScenarioProvider");
 		const clientOnlyIndex = source.indexOf("<ClientOnly");
-		const bootstrapIndex = source.indexOf("<WebMcpBootstrap");
+		const bootstrapIndex = source.indexOf("<AuthenticatedWebMcpBootstrap");
 		assert.ok(
 			clientOnlyIndex >= 0 && bootstrapIndex > clientOnlyIndex,
-			`src/${route} must order <WebMcpBootstrap> after <ClientOnly>`,
+			`src/${route} must order <AuthenticatedWebMcpBootstrap> after <ClientOnly>`,
+		);
+		assert.ok(
+			providerIndex >= 0 && providerIndex < clientOnlyIndex,
+			`src/${route} must mount webmcp inside the ScenarioProvider, so tools read the store`,
 		);
 	}
 });

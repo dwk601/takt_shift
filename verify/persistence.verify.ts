@@ -20,8 +20,8 @@ import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
-import { createInitialState } from "#/domain/fixture";
-import type { SandboxState } from "#/domain/types";
+import { createInitialState, SEED_CATALOG } from "#/domain/fixture";
+import type { FactoryCatalog, SandboxState } from "#/domain/types";
 import { validateCommand } from "#/server/validate-command";
 import type { Command } from "#/state/commands";
 import { reducer } from "#/state/reducer";
@@ -48,6 +48,7 @@ interface RawRow {
 	user_id: string;
 	status: string;
 	revision: number;
+	catalog_json: string;
 	committed_json: string;
 	revisions_json: string;
 	scenarios_json: string;
@@ -71,6 +72,7 @@ function reloadState(userId: string): SandboxState {
 	assert.equal(rows.length, 1, `expected one row for ${userId}`);
 	const row = rows[0];
 	return {
+		catalog: JSON.parse(row.catalog_json) as SandboxState["catalog"],
 		status: row.status as SandboxState["status"],
 		revision: row.revision,
 		committed: JSON.parse(row.committed_json) as SandboxState["committed"],
@@ -408,18 +410,184 @@ test("persistence: several scenarios and the active selection round-trip", () =>
 	assert.equal(reloadRows(userId).length, 1);
 });
 
+/** A valid, deliberately non-seed catalog: DOT-104 stays protected. */
+function customCatalog(): FactoryCatalog {
+	const catalog = JSON.parse(JSON.stringify(SEED_CATALOG)) as FactoryCatalog;
+	catalog.machines[0].name = "Line Alpha";
+	catalog.calendar.shiftEndMinute = 500;
+	const dot101 = catalog.orders.find((order) => order.id === "DOT-101");
+	assert.ok(dot101);
+	dot101.color = "teal";
+	return catalog;
+}
+
+function writeCatalogJson(userId: string, catalogJson: string): void {
+	const connection = new Database(databaseFile);
+	try {
+		connection
+			.prepare("update sandboxes set catalog_json = ? where user_id = ?")
+			.run(catalogJson, userId);
+	} finally {
+		connection.close();
+	}
+}
+
+test("persistence: the seeded row stores the seed catalog", () => {
+	const userId = "catalog-seed-user";
+	const seeded = loadOrSeed(userId);
+	assert.deepEqual(seeded.catalog, SEED_CATALOG);
+	assert.deepEqual(
+		JSON.parse(reloadRows(userId)[0].catalog_json),
+		JSON.parse(JSON.stringify(SEED_CATALOG)),
+		"catalog_json holds the seed catalog verbatim",
+	);
+	assert.deepEqual(reloadState(userId).catalog, seeded.catalog);
+});
+
+test("persistence: a per-user catalog round-trips through save and load", () => {
+	const userId = "catalog-round-trip-user";
+	loadOrSeed(userId);
+	const catalog = customCatalog();
+	writeCatalogJson(userId, JSON.stringify(catalog));
+
+	assert.deepEqual(
+		loadOrSeed(userId).catalog,
+		catalog,
+		"the stored catalog is loaded, not re-derived from the fixture",
+	);
+
+	const created = dispatchForUser(userId, newScenario);
+	assert.deepEqual(created.rejections, []);
+	assert.deepEqual(
+		created.state.catalog,
+		catalog,
+		"the reducer carries the stored catalog through a command",
+	);
+	assert.deepEqual(
+		reloadState(userId).catalog,
+		catalog,
+		"saving writes the catalog back, it is not silently reseeded",
+	);
+	assert.notDeepEqual(reloadState(userId).catalog, SEED_CATALOG);
+
+	const moved = dispatchForUser(userId, {
+		type: "move_order",
+		scenarioId: "scenario-1",
+		orderId: "DOT-101",
+		machineId: "LINE-C",
+		beforeOrderId: null,
+	});
+	assert.deepEqual(moved.rejections, []);
+	assert.deepEqual(reloadState(userId).catalog, catalog);
+	assert.deepEqual(loadOrSeed(userId), moved.state);
+});
+
+test("persistence: reset_sandbox restores and persists the seed catalog", () => {
+	const userId = "catalog-reset-user";
+	loadOrSeed(userId);
+	writeCatalogJson(userId, JSON.stringify(customCatalog()));
+	dispatchForUser(userId, newScenario);
+	assert.notDeepEqual(loadOrSeed(userId).catalog, SEED_CATALOG);
+
+	const result = dispatchForUser(userId, { type: "reset_sandbox" });
+	assert.deepEqual(result.rejections, []);
+	assert.deepEqual(result.state.catalog, SEED_CATALOG);
+	assert.deepEqual(result.state, createInitialState());
+	assert.deepEqual(
+		reloadState(userId).catalog,
+		JSON.parse(JSON.stringify(SEED_CATALOG)),
+		"reset persists the seed catalog, not just the seed schedule",
+	);
+	assert.equal(
+		JSON.stringify(reloadState(userId)),
+		JSON.stringify(createInitialState()),
+	);
+	assert.equal(reloadRows(userId).length, 1);
+});
+
+test("persistence: an unparsable or ill-shaped catalog_json is refused", () => {
+	const userId = "catalog-broken-user";
+	loadOrSeed(userId);
+	for (const catalogJson of [
+		"not json at all",
+		"null",
+		"[]",
+		'"a catalog"',
+		"{}",
+		'{"machines":[],"orders":[],"calendar":{"id":"SHIFT-DAY","shiftStartMinute":0,"shiftEndMinute":480}}',
+		'{"machines":[{"id":"LINE-A"}],"orders":[],"calendar":null}',
+		JSON.stringify({ ...SEED_CATALOG, calendar: undefined }),
+		JSON.stringify({ ...SEED_CATALOG, orders: "DOT-101" }),
+	]) {
+		writeCatalogJson(userId, catalogJson);
+		const before = reloadRows(userId)[0];
+		assert.throws(
+			() => loadOrSeed(userId),
+			/Malformed sandbox state/,
+			`loading must refuse catalog_json ${catalogJson.slice(0, 40)}`,
+		);
+		assert.throws(
+			() => dispatchForUser(userId, { type: "reset_sandbox" }),
+			/Malformed sandbox state/,
+			"dispatching must refuse it before writing",
+		);
+		assert.deepEqual(
+			reloadRows(userId)[0],
+			before,
+			"a refused row is never rewritten or re-seeded",
+		);
+		assert.equal(reloadRows(userId).length, 1);
+	}
+
+	// The same row loads again once the catalog is well-shaped.
+	writeCatalogJson(userId, JSON.stringify(customCatalog()));
+	assert.deepEqual(loadOrSeed(userId).catalog, customCatalog());
+});
+
+test("persistence: a catalog without a protected DOT-104 is refused", () => {
+	const userId = "catalog-unprotected-user";
+	loadOrSeed(userId);
+
+	const withoutDot104 = customCatalog();
+	withoutDot104.orders = withoutDot104.orders.filter(
+		(order) => order.id !== "DOT-104",
+	);
+	const unprotected = customCatalog();
+	const dot104 = unprotected.orders.find((order) => order.id === "DOT-104");
+	assert.ok(dot104);
+	dot104.protected = false;
+
+	for (const catalog of [withoutDot104, unprotected]) {
+		writeCatalogJson(userId, JSON.stringify(catalog));
+		const before = reloadRows(userId)[0];
+		assert.throws(
+			() => loadOrSeed(userId),
+			/Malformed sandbox state/,
+			"the protected order may not be dropped or unprotected on disk",
+		);
+		assert.throws(
+			() => dispatchForUser(userId, newScenario),
+			/Malformed sandbox state/,
+			"dispatching must refuse it before writing",
+		);
+		assert.deepEqual(reloadRows(userId)[0], before);
+		assert.equal(reloadRows(userId).length, 1);
+	}
+});
+
 test("persistence: a malformed stored row is refused, not silently repaired", () => {
 	const userId = "malformed-user";
 	const connection = new Database(databaseFile);
 	try {
 		connection
 			.prepare(
-				"insert into sandboxes (user_id, status, revision, committed_json, revisions_json, scenarios_json, active_scenario_id) values (?, ?, ?, ?, ?, ?, ?)",
+				"insert into sandboxes (user_id, status, revision, catalog_json, committed_json, revisions_json, scenarios_json, active_scenario_id) values (?, ?, ?, ?, ?, ?, ?, ?)",
 			)
 			.run(
 				userId,
 				"committed",
 				7,
+				JSON.stringify(SEED_CATALOG),
 				JSON.stringify(createInitialState().committed),
 				"[]",
 				"[]",
@@ -487,6 +655,7 @@ interface LegacyBackfilledRow {
 	user_id: string;
 	status: string;
 	revision: number;
+	catalog_json?: string;
 	committed_json: string;
 	revisions_json: string;
 	scenarios_json: string;
@@ -538,12 +707,12 @@ test("migration 0002: legacy rows are backfilled onto the new columns", () => {
 		const tags = journalEntries(migrationsFolder).map((entry) => entry.tag);
 		assert.equal(
 			tags.length,
-			3,
-			`expected 0000, 0001 and 0002, got ${tags.join(", ")}`,
+			4,
+			`expected 0000, 0001, 0002 and 0003, got ${tags.join(", ")}`,
 		);
 		assert.ok(
-			tags[2].startsWith("0002"),
-			`the third migration must be 0002, got ${tags[2]}`,
+			tags[3].startsWith("0003"),
+			`the newest migration must be 0003, got ${tags[3]}`,
 		);
 
 		// 1. A database that stops at 0001: the pre-multi-scenario shape.
@@ -591,6 +760,7 @@ test("migration 0002: legacy rows are backfilled onto the new columns", () => {
 			columnNames(upgraded),
 			[
 				"active_scenario_id",
+				"catalog_json",
 				"committed_json",
 				"revision",
 				"revisions_json",
@@ -640,6 +810,127 @@ test("migration 0002: legacy rows are backfilled onto the new columns", () => {
 			"the single legacy scenario becomes the only entry in the list",
 		);
 		assert.equal(draftRow.active_scenario_id, "legacy-scenario");
+	} finally {
+		rmSync(legacyRoot, { recursive: true, force: true });
+	}
+});
+
+/* ------------------------------------------------------------------ *
+ * Migration 0003, on its own database: catalog_json is added and every
+ * pre-existing row is backfilled with the seed catalog.
+ * ------------------------------------------------------------------ */
+
+test("migration 0003: pre-existing rows are backfilled with the seed catalog", () => {
+	const legacyRoot = mkdtempSync(join(tmpdir(), "takt-catalog-"));
+	const legacyFile = join(legacyRoot, "legacy.db");
+	try {
+		const tags = journalEntries(migrationsFolder).map((entry) => entry.tag);
+		assert.equal(
+			tags.length,
+			4,
+			`expected 0000, 0001, 0002 and 0003, got ${tags.join(", ")}`,
+		);
+		assert.ok(
+			tags[3].startsWith("0003"),
+			`the fourth migration must be 0003, got ${tags[3]}`,
+		);
+
+		// 1. A database that stops at 0002: multi-scenario, but catalog-free.
+		const partial = truncatedMigrations(legacyRoot, 3);
+		const legacy = new Database(legacyFile);
+		migrate(drizzle(legacy), { migrationsFolder: partial });
+		assert.deepEqual(
+			columnNames(legacy),
+			[
+				"active_scenario_id",
+				"committed_json",
+				"revision",
+				"revisions_json",
+				"scenarios_json",
+				"status",
+				"user_id",
+			],
+			"the truncated folder must leave the pre-catalog shape",
+		);
+
+		// 2. Two rows in the old shape: one committed, one mid-draft.
+		const committed = createInitialState().committed;
+		const scenario = {
+			id: "pre-catalog-scenario",
+			label: "Pre-catalog draft",
+			status: "draft",
+			branchedFromRevision: 1,
+			schedule: committed.schedule,
+		};
+		const insert = legacy.prepare(
+			"insert into sandboxes (user_id, status, revision, committed_json, revisions_json, scenarios_json, active_scenario_id) values (?, ?, ?, ?, ?, ?, ?)",
+		);
+		insert.run(
+			"pre-catalog-committed",
+			"committed",
+			1,
+			JSON.stringify(committed),
+			JSON.stringify([committed]),
+			"[]",
+			null,
+		);
+		insert.run(
+			"pre-catalog-draft",
+			"draft",
+			1,
+			JSON.stringify(committed),
+			JSON.stringify([committed]),
+			JSON.stringify([scenario]),
+			scenario.id,
+		);
+		legacy.close();
+
+		// 3. The real folder now applies 0003 on top of those rows.
+		const upgraded = new Database(legacyFile);
+		migrate(drizzle(upgraded), { migrationsFolder });
+		assert.deepEqual(
+			columnNames(upgraded),
+			[
+				"active_scenario_id",
+				"catalog_json",
+				"committed_json",
+				"revision",
+				"revisions_json",
+				"scenarios_json",
+				"status",
+				"user_id",
+			],
+			"0003 must add catalog_json and change nothing else",
+		);
+
+		const rows = upgraded
+			.prepare("select * from sandboxes order by user_id")
+			.all() as LegacyBackfilledRow[];
+		upgraded.close();
+		assert.equal(rows.length, 2, "both rows survive the migration");
+
+		const seedCatalogJson = JSON.parse(JSON.stringify(SEED_CATALOG));
+		for (const row of rows) {
+			assert.ok(
+				typeof row.catalog_json === "string" && row.catalog_json.length > 0,
+				`${row.user_id} must have a catalog_json value`,
+			);
+			assert.deepEqual(
+				JSON.parse(row.catalog_json as string),
+				seedCatalogJson,
+				`${row.user_id} must be backfilled with the seed catalog`,
+			);
+			assert.deepEqual(JSON.parse(row.committed_json), committed);
+			assert.equal(row.revision, 1);
+		}
+
+		const [committedRow, draftRow] = rows;
+		assert.equal(committedRow.user_id, "pre-catalog-committed");
+		assert.deepEqual(JSON.parse(committedRow.scenarios_json), []);
+		assert.equal(committedRow.active_scenario_id, null);
+		assert.equal(draftRow.user_id, "pre-catalog-draft");
+		assert.deepEqual(JSON.parse(draftRow.scenarios_json), [scenario]);
+		assert.equal(draftRow.active_scenario_id, scenario.id);
 	} finally {
 		rmSync(legacyRoot, { recursive: true, force: true });
 	}
