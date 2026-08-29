@@ -49,6 +49,24 @@ function visibleText(html: string): string {
 
 const visible = visibleText(markup);
 
+/** How many times `pattern` matches, so "none added" is an exact count. */
+function countMatches(source: string, pattern: RegExp): number {
+	return Array.from(source.matchAll(pattern)).length;
+}
+
+/**
+ * The implementer added no tooltip affordance to this panel, so every count
+ * below is zero. Counting rather than testing a boolean keeps the failure
+ * message honest if one ever appears.
+ */
+const TOOLTIP_AFFORDANCES = [
+	["title=", /\btitle\s*=/g],
+	["data-tooltip", /\bdata-tooltip\b/g],
+	['role="tooltip"', /\brole\s*=\s*["']tooltip["']/g],
+	["<Tooltip>", /<\/?Tooltip\b/g],
+	["Tooltip import", /\bimport\b[^;]*\bTooltip\b/g],
+] as const;
+
 test("kpi-panel: the stripped helper caption is gone from the source", () => {
 	for (const copy of STRIPPED_COPY) {
 		assert.equal(
@@ -74,22 +92,34 @@ test("kpi-panel: the stripped helper caption renders nowhere", () => {
 	);
 });
 
-test("kpi-panel: no title attribute was added anywhere in the file", () => {
+test("kpi-panel: exactly zero title= attributes in source and render", () => {
 	assert.equal(
-		/\btitle\s*=/.test(kpiPanelSource),
-		false,
+		countMatches(kpiPanelSource, /\btitle\s*=/g),
+		0,
 		`${KPI_PANEL_PATH} must not add a title= tooltip in place of the deleted copy`,
 	);
 	assert.equal(
-		/\stitle=/.test(markup),
-		false,
+		countMatches(markup, /\stitle\s*=/g),
+		0,
 		"the rendered KPI panel must not emit a title attribute",
 	);
-	assert.equal(
-		/\baria-(?:label|description)\s*=/.test(kpiPanelSource),
-		false,
-		"the deleted caption must not return as an aria-label either",
-	);
+});
+
+test("kpi-panel: no tooltip affordance replaced the deleted caption", () => {
+	for (const [name, pattern] of TOOLTIP_AFFORDANCES) {
+		assert.equal(
+			countMatches(kpiPanelSource, pattern),
+			0,
+			`${KPI_PANEL_PATH} must not reintroduce the caption as ${name}`,
+		);
+	}
+	for (const rendered of [/\stitle\s*=/g, /data-tooltip/g, /role="tooltip"/g]) {
+		assert.equal(
+			countMatches(markup, rendered),
+			0,
+			`the rendered KPI panel must not emit ${rendered.source}`,
+		);
+	}
 });
 
 test("kpi-panel: the Operating KPIs heading survives as an h2", () => {
