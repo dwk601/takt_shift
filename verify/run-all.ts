@@ -13,6 +13,7 @@ await import("./diff.verify");
 await import("./reducer.verify");
 await import("./contract.verify");
 await import("./pages.verify");
+await import("./strip-copy-sandbox-page.verify");
 await import("./hero-motion.verify");
 await import("./scaffold.test");
 await import("./persistence.verify");
