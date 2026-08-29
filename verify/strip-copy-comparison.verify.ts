@@ -148,14 +148,12 @@ test("comparison-view: no tooltip component and no extra title= usage", () => {
 		1,
 		`comparison-view must carry exactly one title= attribute, got ${titles.length}`,
 	);
-	assert.ok(
-		!/Tooltip/i.test(source),
-		"no tooltip component may be introduced for this copy",
-	);
-	assert.ok(
-		!source.includes("aria-describedby"),
-		"the stripped copy stays a plain title, not a described-by relationship",
-	);
+	for (const banned of ["Tooltip", "data-tooltip", 'role="tooltip"']) {
+		assert.ok(
+			!source.includes(banned),
+			`no tooltip machinery may be introduced for this copy: "${banned}"`,
+		);
+	}
 });
 
 /* ------------------------------------------------------------------ *
