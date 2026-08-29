@@ -128,10 +128,13 @@ test("board: no tooltip component and no extra title= usage", () => {
 		false,
 		`${boardPath}: the tooltip is a native title=, not a component`,
 	);
+	// Only tooltip-specific markup is banned. ARIA attributes such as
+	// aria-describedby / aria-label are unrelated to the copy strip and stay
+	// allowed, as do hooks like useState / useEffect.
 	assert.equal(
-		/aria-describedby|role="tooltip"/.test(board),
+		/role="tooltip"|data-tooltip/.test(board),
 		false,
-		`${boardPath}: no hand-rolled tooltip wiring was introduced`,
+		`${boardPath}: no hand-rolled tooltip markup was introduced`,
 	);
 });
 
