@@ -52,6 +52,8 @@ test("restore: required Better Auth, SQLite, Drizzle, and server dependencies ar
 		"drizzle-kit",
 		"@types/better-sqlite3",
 		"dotenv",
+		"three",
+		"@types/three",
 	]) {
 		assert.equal(typeof deps[dependency], "string", `${dependency} is installed`);
 	}
@@ -253,6 +255,11 @@ test("restore: sign-in is a catch-all route rendering our own form", () => {
 		"the form signs in with email and password",
 	);
 	assert.match(source, /type="password"/, "the form takes a password");
+	assert.match(
+		source,
+		/navigate\(\{\s*to:\s*"\/workspace"/,
+		"a successful sign-in lands on /workspace, not on the public landing",
+	);
 });
 
 test("restore: the sign-in route can also sign up, with the name Better Auth requires", () => {
@@ -279,13 +286,26 @@ test("restore: the sign-in route can also sign up, with the name Better Auth req
 	);
 });
 
-test("restore: the sandbox route gates on its loader, not on a client session", () => {
-	const source = read("src/routes/index.tsx");
-	assert.match(source, /loader:\s*\(\)\s*=>\s*loadSandbox\(\)/);
+test("restore: the workspace routes gate on their loader, not on a client session", () => {
+	for (const file of [
+		"src/routes/workspace.index.tsx",
+		"src/routes/workspace.scenarios.tsx",
+		"src/routes/workspace.revisions.index.tsx",
+		"src/routes/workspace.revisions.$revisionNumber.tsx",
+	]) {
+		const source = read(file);
+		assert.match(source, /loadSandbox\(\)/, `${file} loads through the server`);
+		assert.equal(
+			/authClient|useSession\(/.test(source),
+			false,
+			`${file} must not branch the sandbox on a client session; the loader is the boundary`,
+		);
+	}
+	const landing = read("src/routes/index.tsx");
 	assert.equal(
-		/authClient|useSession\(/.test(source),
+		/loadSandbox/.test(landing),
 		false,
-		"src/routes/index.tsx must not branch the sandbox on a client session; the loader is the boundary",
+		"src/routes/index.tsx is the public landing and must not load the sandbox",
 	);
 });
 
@@ -445,6 +465,16 @@ test("restore: no TanStack Devtools are installed or referenced", () => {
 	);
 	assert.equal(/devtools/i.test(read("vite.config.ts")), false);
 	assert.equal(/devtools/i.test(read("src/routes/__root.tsx")), false);
+});
+
+test("restore: the landing-page skill is first-party and listed in AGENTS.md", () => {
+	const skill = join(repoRoot, ".agents/skills/landing-page/SKILL.md");
+	assert.equal(existsSync(skill), true, `${skill} must exist`);
+	assert.match(
+		read("AGENTS.md"),
+		/\|\s*`landing-page`\s*\|/,
+		"AGENTS.md must list landing-page in the skills table",
+	);
 });
 
 test("restore: Docker ignores environment files and the database", () => {

@@ -1,9 +1,10 @@
 /**
- * Route-surface checks for the multi-scenario pages.
+ * Route-surface checks for the public landing and the /workspace sandbox.
  *
- * The generated route tree must actually register the new pages, every
- * sandbox page must take its state from the server loader (never a client
- * session branch), and the read-only history pages must stay read-only.
+ * `/` is public and presentation-only. The generated route tree must register
+ * every /workspace page, each of those must take its state from the server
+ * loader (never a client session branch), and the read-only history pages must
+ * stay read-only.
  *
  *   npx tsx verify/pages.verify.ts
  */
@@ -21,39 +22,47 @@ function read(relativePath: string): string {
 
 const routeTree = read("src/routeTree.gen.ts");
 
-/** The new pages added by the multi-scenario work. */
-const NEW_ROUTES: { file: string; id: string; path: string }[] = [
+/** The sandbox pages, all of which now live under /workspace. */
+const SANDBOX_ROUTES: { file: string; id: string; path: string }[] = [
 	{
-		file: "src/routes/scenarios.index.tsx",
-		id: "/scenarios/",
-		path: "/scenarios",
+		file: "src/routes/workspace.index.tsx",
+		id: "/workspace/",
+		path: "/workspace",
 	},
 	{
-		file: "src/routes/revisions.index.tsx",
-		id: "/revisions/",
-		path: "/revisions",
+		file: "src/routes/workspace.scenarios.tsx",
+		id: "/workspace/scenarios",
+		path: "/workspace/scenarios",
 	},
 	{
-		file: "src/routes/revisions.$revisionNumber.tsx",
-		id: "/revisions/$revisionNumber",
-		path: "/revisions/$revisionNumber",
+		file: "src/routes/workspace.revisions.index.tsx",
+		id: "/workspace/revisions/",
+		path: "/workspace/revisions",
+	},
+	{
+		file: "src/routes/workspace.revisions.$revisionNumber.tsx",
+		id: "/workspace/revisions/$revisionNumber",
+		path: "/workspace/revisions/$revisionNumber",
 	},
 ];
 
-/**
- * Sandbox routes that sit behind the loader boundary. sign-in.$.tsx is
- * deliberately excluded: the scaffold requires authClient there, and so is
- * api/auth/$.ts, which is the Better Auth handler itself.
- */
-const PROTECTED_ROUTES = [
-	"src/routes/index.tsx",
+/** The pre-split filenames must not come back as the sandbox routes. */
+const RETIRED_ROUTES = [
 	"src/routes/scenarios.index.tsx",
 	"src/routes/revisions.index.tsx",
 	"src/routes/revisions.$revisionNumber.tsx",
 ];
 
-test("routes: every new page exists as a file route", () => {
-	for (const route of NEW_ROUTES) {
+/**
+ * Sandbox routes that sit behind the loader boundary. src/routes/index.tsx is
+ * deliberately excluded: it is the public landing. sign-in.$.tsx is excluded
+ * because the scaffold requires authClient there, and so is api/auth/$.ts,
+ * which is the Better Auth handler itself.
+ */
+const PROTECTED_ROUTES = SANDBOX_ROUTES.map((route) => route.file);
+
+test("routes: every sandbox page exists as a /workspace file route", () => {
+	for (const route of SANDBOX_ROUTES) {
 		assert.ok(existsSync(join(repoRoot, route.file)), `${route.file} exists`);
 		const source = read(route.file);
 		const declared = source.match(/createFileRoute\("([^"]+)"\)/);
@@ -66,8 +75,25 @@ test("routes: every new page exists as a file route", () => {
 	}
 });
 
-test("routes: routeTree.gen.ts registers the scenarios and revisions pages", () => {
-	for (const route of NEW_ROUTES) {
+test("routes: the pre-split sandbox route files are gone", () => {
+	for (const file of RETIRED_ROUTES) {
+		assert.equal(
+			existsSync(join(repoRoot, file)),
+			false,
+			`${file} must not remain; the sandbox routes live under src/routes/workspace.*`,
+		);
+	}
+	for (const stale of ["/scenarios/", "/revisions/", "/revisions/$revisionNumber"]) {
+		assert.equal(
+			new RegExp(`id: '${stale.replace("$", "\\$")}'`).test(routeTree),
+			false,
+			`routeTree.gen.ts must not still register the ${stale} route id`,
+		);
+	}
+});
+
+test("routes: routeTree.gen.ts registers the workspace pages", () => {
+	for (const route of SANDBOX_ROUTES) {
 		const importPath = route.file
 			.replace("src/routes/", "./routes/")
 			.replace(/\.tsx$/, "");
@@ -87,8 +113,8 @@ test("routes: routeTree.gen.ts registers the scenarios and revisions pages", () 
 	}
 });
 
-test("routes: every new page loads its state from the server loader", () => {
-	for (const route of NEW_ROUTES) {
+test("routes: every sandbox page loads its state from the server loader", () => {
+	for (const route of SANDBOX_ROUTES) {
 		const source = read(route.file);
 		assert.ok(
 			/import\s*\{\s*loadSandbox\s*\}\s*from\s*"\.\.\/server\/sandbox"/.test(
@@ -112,23 +138,81 @@ test("routes: every new page loads its state from the server loader", () => {
 			`${route.file} must not fetch state on the client`,
 		);
 	}
+	for (const file of [
+		"src/routes/workspace.index.tsx",
+		"src/routes/workspace.scenarios.tsx",
+		"src/routes/workspace.revisions.index.tsx",
+	]) {
+		assert.equal(
+			read(file).match(/loader:\s*\(\)\s*=>\s*loadSandbox\(\),/)?.length,
+			1,
+			`${file} uses \`loader: () => loadSandbox()\``,
+		);
+	}
+});
+
+test("routes: the landing route at / is public", () => {
+	const source = read("src/routes/index.tsx");
+	const declared = source.match(/createFileRoute\("([^"]+)"\)/);
+	assert.ok(declared, "src/routes/index.tsx declares a createFileRoute id");
+	assert.equal(declared[1], "/", "src/routes/index.tsx owns the / route id");
 	assert.equal(
-		read("src/routes/scenarios.index.tsx").match(
-			/loader:\s*\(\)\s*=>\s*loadSandbox\(\),/,
-		)?.length,
-		1,
-		"src/routes/scenarios.index.tsx uses `loader: () => loadSandbox()`",
+		/loadSandbox/.test(source),
+		false,
+		"the public landing must not call loadSandbox(); the sandbox lives at /workspace",
 	);
 	assert.equal(
-		read("src/routes/revisions.index.tsx").match(
-			/loader:\s*\(\)\s*=>\s*loadSandbox\(\),/,
-		)?.length,
-		1,
-		"src/routes/revisions.index.tsx uses `loader: () => loadSandbox()`",
+		/getSessionUserId/.test(source),
+		false,
+		"the public landing must not resolve a session user id in a loader",
+	);
+	assert.equal(
+		/\bloader:/.test(source),
+		false,
+		"the public landing must not declare a loader at all",
+	);
+	assert.equal(
+		PROTECTED_ROUTES.includes("src/routes/index.tsx"),
+		false,
+		"the public landing must not be listed as a protected sandbox route",
 	);
 });
 
-test("routes: the protected pages never branch on a client session", () => {
+test("routes: the landing uses the session for presentation only", () => {
+	const source = read("src/routes/index.tsx");
+	assert.ok(
+		/authClient\.useSession\(\)/.test(source),
+		"the landing picks its call to action from authClient.useSession()",
+	);
+	assert.ok(
+		/to="\/workspace"/.test(source),
+		"a signed-in visitor is sent to /workspace",
+	);
+	assert.ok(
+		/"\/sign-in"/.test(source),
+		"a signed-out visitor is sent to /sign-in",
+	);
+	assert.equal(
+		/createServerFn|server\/sandbox/.test(source),
+		false,
+		"the landing must not reach the server sandbox layer",
+	);
+});
+
+test("routes: sign-in lands the user on /workspace", () => {
+	const source = read("src/routes/sign-in.$.tsx");
+	const targets = [...source.matchAll(/navigate\(\{\s*to:\s*"([^"]+)"/g)].map(
+		(match) => match[1],
+	);
+	assert.ok(targets.length > 0, "sign-in navigates after authenticating");
+	assert.deepEqual(
+		[...new Set(targets)],
+		["/workspace"],
+		`the post-auth destination must be /workspace, got ${targets.join(", ")}`,
+	);
+});
+
+test("routes: the workspace pages never branch on a client session", () => {
 	for (const file of PROTECTED_ROUTES) {
 		const source = read(file);
 		assert.equal(
@@ -142,10 +226,14 @@ test("routes: the protected pages never branch on a client session", () => {
 			`${file} must not read a client session; the loader is the boundary`,
 		);
 	}
-	// The exclusions are deliberate, and only these two.
+	// The exclusions are deliberate, and only these three.
 	assert.ok(
 		/authClient/.test(read("src/routes/sign-in.$.tsx")),
 		"sign-in.$.tsx is exempt because the sign-in form is the auth surface",
+	);
+	assert.ok(
+		/authClient/.test(read("src/routes/index.tsx")),
+		"index.tsx is exempt because the public landing has no loader to gate on",
 	);
 	assert.ok(
 		existsSync(join(repoRoot, "src/routes/api/auth/$.ts")),
@@ -157,15 +245,19 @@ test("routes: the protected pages never branch on a client session", () => {
  * The house style rules apply to the new surfaces too.
  * ------------------------------------------------------------------ */
 
-const NEW_SURFACES = [
+const HOUSE_STYLE_SURFACES = [
 	"src/components/schedule-board.tsx",
 	"src/components/scenario-list.tsx",
 	"src/components/app-nav.tsx",
-	...NEW_ROUTES.map((route) => route.file),
+	"src/components/landing/hero-scene.tsx",
+	"src/components/landing/hero-scene-fallback.tsx",
+	"src/routes/index.tsx",
+	"src/routes/__root.tsx",
+	...SANDBOX_ROUTES.map((route) => route.file),
 ];
 
-test("style: the new components and routes keep the house rules", () => {
-	for (const file of NEW_SURFACES) {
+test("style: the landing, chrome and sandbox routes keep the house rules", () => {
+	for (const file of HOUSE_STYLE_SURFACES) {
 		const source = read(file);
 		for (const [pattern, why] of [
 			[
@@ -218,8 +310,8 @@ test("style: the primary nav links to the workspace, scenarios and revisions", (
 	assert.ok(/aria-label="Primary"/.test(nav), "the nav is labelled");
 	assert.deepEqual(
 		[...nav.matchAll(/to="([^"]+)"/g)].map((match) => match[1]),
-		["/", "/scenarios", "/revisions"],
-		"the nav links to each sandbox page, in order",
+		["/workspace", "/workspace/scenarios", "/workspace/revisions"],
+		"the nav links to each sandbox page, in order, under /workspace",
 	);
 	assert.equal(
 		/<a\s/.test(nav),

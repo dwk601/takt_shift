@@ -61,12 +61,17 @@ const ownedFiles = [
 ];
 
 /** Routes that mount the store and may dispatch commands. */
-const writableRoutes = ["routes/index.tsx", "routes/scenarios.index.tsx"];
+const writableRoutes = [
+	"routes/workspace.index.tsx",
+	"routes/workspace.scenarios.tsx",
+];
 /** Read-only history routes: loader data only, never the store. */
 const readOnlyRoutes = [
-	"routes/revisions.index.tsx",
-	"routes/revisions.$revisionNumber.tsx",
+	"routes/workspace.revisions.index.tsx",
+	"routes/workspace.revisions.$revisionNumber.tsx",
 ];
+/** The public landing is neither: no loader, no store, no dispatch. */
+const publicRoutes = ["routes/index.tsx"];
 
 test("contract: approve_and_commit appears at exactly three src sites", () => {
 	const found = sites(ownedFiles, /approve_and_commit/);
@@ -226,7 +231,7 @@ test("contract: the retention and scenario bounds are the exported constants", (
 	// Every surface that states a bound must interpolate the constant, so the
 	// UI and the agent can never drift from the reducer.
 	const bounded: [string, string][] = [
-		["routes/revisions.index.tsx", "MAX_REVISIONS"],
+		["routes/workspace.revisions.index.tsx", "MAX_REVISIONS"],
 		["webmcp/tools.tsx", "MAX_REVISIONS"],
 		["components/scenario-list.tsx", "MAX_SCENARIOS"],
 	];
@@ -245,7 +250,10 @@ test("contract: the retention and scenario bounds are the exported constants", (
 	}
 
 	const retention = [
-		["routes/revisions.index.tsx", /History keeps the newest \{MAX_REVISIONS\}/],
+		[
+			"routes/workspace.revisions.index.tsx",
+			/History keeps the newest \{MAX_REVISIONS\}/,
+		],
 		[
 			"webmcp/tools.tsx",
 			/Only the newest \$\{MAX_REVISIONS\} committed revisions are retained/,
@@ -547,6 +555,31 @@ test("contract: every writable route mounts webmcp inside ClientOnly and a Scena
 		assert.ok(
 			providerIndex >= 0 && providerIndex < clientOnlyIndex,
 			`src/${route} must mount webmcp inside the ScenarioProvider, so tools read the store`,
+		);
+	}
+});
+
+test("contract: the public landing neither loads nor mutates sandbox state", () => {
+	for (const route of publicRoutes) {
+		const source = read(join(srcRoot, route));
+		for (const forbidden of [
+			"loadSandbox",
+			"getSessionUserId",
+			"ScenarioProvider",
+			"useScenarioStore",
+			"dispatchCommand",
+			"AuthenticatedWebMcpBootstrap",
+		]) {
+			assert.equal(
+				source.includes(forbidden),
+				false,
+				`src/${route} is the public landing and must not reference ${forbidden}`,
+			);
+		}
+		assert.equal(
+			writableRoutes.includes(route) || readOnlyRoutes.includes(route),
+			false,
+			`src/${route} must not be treated as a sandbox route`,
 		);
 	}
 });

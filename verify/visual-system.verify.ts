@@ -694,7 +694,7 @@ test("fallback: createRootRoute wires notFoundComponent and errorComponent", () 
 	);
 });
 
-test("fallback: the shared status UI is token-driven and links back to /", () => {
+test("fallback: the shared status UI is token-driven and links back to /workspace", () => {
 	const source = read(appStatusPath);
 	for (const token of ["bg-canvas", "text-fg", "border-line"]) {
 		assert.ok(
@@ -708,8 +708,8 @@ test("fallback: the shared status UI is token-driven and links back to /", () =>
 	);
 	const link = openTag(source, "Link");
 	assert.ok(
-		/to="\/"/.test(link),
-		`the fallback must offer a link to /, got: ${link.trim()}`,
+		/to="\/workspace"/.test(link),
+		`the fallback must offer a link to /workspace, got: ${link.trim()}`,
 	);
 	assert.ok(
 		/<main\b/.test(source),

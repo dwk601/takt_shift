@@ -988,7 +988,7 @@ test("status: the fallback pages paint from tokens, never from raw colours", () 
 	);
 });
 
-test("status: the fallback offers a router Link home from a main landmark", () => {
+test("status: the fallback offers a router Link to the workspace from a main landmark", () => {
 	const source = read(appStatusPath);
 	assert.ok(
 		/import\s*\{\s*Link\s*\}\s*from\s*"@tanstack\/react-router"/.test(source),
@@ -996,8 +996,8 @@ test("status: the fallback offers a router Link home from a main landmark", () =
 	);
 	const link = openTag(source, "Link");
 	assert.ok(
-		/to="\/"/.test(link),
-		`the fallback must link to /, got: ${link.trim()}`,
+		/to="\/workspace"/.test(link),
+		`the fallback must link back to /workspace, got: ${link.trim()}`,
 	);
 	assert.ok(
 		/focus-visible:ring/.test(link),
