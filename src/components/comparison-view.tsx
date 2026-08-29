@@ -120,17 +120,16 @@ export function ComparisonView({
 				<div>
 					<h3 className="text-sm font-semibold text-fg">Constraint check</h3>
 					{comparison.violations.length === 0 ? (
-						<p className="mt-3 flex items-start gap-2 border border-ok bg-ok/10 p-4 text-sm text-ok">
+						<p
+							className="mt-3 flex items-start gap-2 border border-ok bg-ok/10 p-4 text-sm text-ok"
+							title="protected placements are locked and overtime is within the 360-minute cap"
+						>
 							<Check
 								aria-hidden="true"
 								className="mt-0.5 size-4 shrink-0"
 								strokeWidth={1.5}
 							/>
-							<span>
-								Valid candidate: protected placements are locked and overtime is
-								within the <span className="font-mono tabular-nums">360</span>
-								-minute cap.
-							</span>
+							<span>Valid candidate</span>
 						</p>
 					) : (
 						<ul className="mt-3 divide-y divide-line border border-danger bg-danger/10 text-sm text-danger">
