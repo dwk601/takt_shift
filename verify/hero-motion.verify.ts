@@ -2141,7 +2141,9 @@ test("hero: the server renders the stage with the fallback already mounted", () 
 		/class="hero-scene-fallback"/,
 		"the styled fallback must be part of the first paint, not swapped in after a failure",
 	);
-	assert.match(markup, /role="img"/, "the fallback stays a labelled image");
+	// The visual carries exactly one accessible name, on the landing's scene
+	// frame, and verify/pages.verify.ts owns it. This layer must not claim a
+	// second one, so nothing is asserted about a role here.
 	assert.equal(
 		/canvas|webgpu|WebGPU scene unavailable/.test(markup),
 		false,
@@ -2212,29 +2214,60 @@ test("hero: status is the only thing that changes; the fallback is never unmount
 	);
 });
 
-test("hero: the ready canvas covers the fallback that stays behind it", () => {
-	const stage = styles.slice(styles.indexOf(".hero-scene-stage {"));
+/**
+ * The stage is itself an inset layer now, so "the canvas covers the fallback"
+ * only holds while the containing-block chain does: a positioned frame, a
+ * stage that fills it, and a stage that positions its own two layers.
+ *
+ * Which layer wins once they are stacked (z-index, the opacity reveal, the
+ * reduced-motion opt-out) is asserted in verify/visual-system.verify.ts.
+ */
+test("hero: the stage fills a positioned frame and contains both layers", () => {
+	const stage = braceBlock(styles, styles.indexOf(".hero-scene-stage {"));
 	assert.match(
-		stage.slice(0, stage.indexOf("}")),
-		/position:\s*relative/,
-		".hero-scene-stage must position the canvas and the fallback",
+		stage,
+		/position:\s*absolute/,
+		".hero-scene-stage must be a layer in the scene frame, and a containing block for the canvas and the fallback it stacks",
 	);
-	for (const selector of [".hero-scene-stage canvas {", ".hero-scene-fallback {"]) {
-		const at = styles.indexOf(selector);
-		assert.notEqual(at, -1, `src/styles.css must style ${selector}`);
-		const body = braceBlock(styles, at);
-		assert.match(
-			body,
-			/position:\s*absolute/,
-			`${selector} must be absolutely placed inside the stage`,
-		);
-		assert.match(
-			body,
-			/inset:\s*0/,
-			`${selector} must fill the stage, so the ready canvas hides the fallback exactly`,
-		);
-	}
-	// Paint order does the hiding: the canvas is appended after React's children.
+	assert.match(
+		stage,
+		/inset:\s*0/,
+		"the stage must fill the frame, so its layers cover exactly the framed box",
+	);
+	assert.match(
+		stage,
+		/overflow:\s*hidden/,
+		"the canvas is sized from the host box; the stage must clip whatever overshoots it",
+	);
+
+	// An absolutely positioned stage insets against its nearest positioned
+	// ancestor. Without one it would inset against the viewport and the hero
+	// would cover the page.
+	const landing = readFileSync(join(repoRoot, "src/routes/index.tsx"), "utf8");
+	const mountedAt = landing.search(/<HeroScene\s*\/>/);
+	assert.notEqual(mountedAt, -1, "the landing must mount the hero scene");
+	const frameClass = [
+		...landing.slice(0, mountedAt).matchAll(/className="([^"]*)"/g),
+	]
+		.flatMap((match) => match[1].split(/\s+/))
+		.reverse()
+		.find((name) => styles.includes(`.${name} {`));
+	assert.ok(
+		frameClass,
+		"the hero must be mounted inside a frame that src/styles.css owns",
+	);
+	const frame = braceBlock(styles, styles.indexOf(`.${frameClass} {`));
+	assert.match(
+		frame,
+		/position:\s*(?:relative|absolute|fixed|sticky)/,
+		`.${frameClass} wraps the inset stage, so it must be positioned; otherwise the stage insets against the viewport and covers the whole landing: ${frame}`,
+	);
+
+	// The canvas joins that stack at runtime, inside the stage.
+	assert.ok(
+		/\w+Ref\.current/.test(initializeSource),
+		"the renderer must measure and mount into the stage host, not the document",
+	);
 	assert.ok(
 		/\w+\.appendChild\(\s*\w+\.domElement\s*\)/.test(initializeSource),
 		"the canvas must be appended into the stage after the fallback markup",
