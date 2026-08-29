@@ -252,7 +252,7 @@ test("contract: the retention and scenario bounds are the exported constants", (
 	const retention = [
 		[
 			"routes/workspace.revisions.index.tsx",
-			/History keeps the newest \{MAX_REVISIONS\}/,
+			/History keeps the newest \$\{MAX_REVISIONS\} committed revisions/,
 		],
 		[
 			"webmcp/tools.tsx",
