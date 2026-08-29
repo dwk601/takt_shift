@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { HeroSceneFallback } from "./hero-scene-fallback";
 
 type WebGpuRenderer = import("three/webgpu").WebGPURenderer;
+type HeroSceneStatus = "loading" | "ready" | "fallback";
 
 type Disposable = {
 	dispose: () => void;
 };
-
-import { HeroSceneFallback } from "./hero-scene-fallback";
 
 const STATION_X = [-3.35, -1.08, 1.19, 3.46];
 const LANE_Z = [-2.2, 0, 2.2];
@@ -22,6 +22,11 @@ const GANTRY_X_MAX = 4.35;
 const GANTRY_Y = 2.7;
 const STATION_COUNT = STATION_X.length;
 const STATION_SPACING = STATION_X[1] - STATION_X[0];
+const CAMERA_FOV = 34;
+const CAMERA_X = 8.2;
+const CAMERA_Y = 5.8;
+const CAMERA_Z = 9.2;
+const CAMERA_TARGET_Y = 0.8;
 
 function smoothstep(t: number) {
 	const x = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -85,9 +90,7 @@ function gantryX(elapsed: number) {
 
 export function HeroScene() {
 	const hostRef = useRef<HTMLDivElement>(null);
-	const [status, setStatus] = useState<"loading" | "ready" | "fallback">(
-		"loading",
-	);
+	const [status, setStatus] = useState<HeroSceneStatus>("loading");
 
 	useEffect(() => {
 		let cancelled = false;
@@ -108,11 +111,20 @@ export function HeroScene() {
 			disposables.length = 0;
 			window.removeEventListener("resize", handleResize);
 			motionQuery?.removeEventListener("change", handleMotionPreference);
+			if (handleThemeChange) {
+				colorSchemeQuery?.removeEventListener("change", handleThemeChange);
+			}
+			themeObserver?.disconnect();
+			hostResizeObserver?.disconnect();
 		}
 
 		let camera: import("three").PerspectiveCamera | undefined;
 		let scene: import("three").Scene | undefined;
 		let motionQuery: MediaQueryList | undefined;
+		let colorSchemeQuery: MediaQueryList | undefined;
+		let themeObserver: MutationObserver | undefined;
+		let hostResizeObserver: ResizeObserver | undefined;
+		let handleThemeChange: (() => void) | undefined;
 		let reduceMotion = false;
 		const movingBlocks: Array<{
 			mesh: import("three").Mesh;
@@ -170,7 +182,15 @@ export function HeroScene() {
 			if (!renderer || !camera || !currentHost) return;
 			const width = currentHost.clientWidth || 640;
 			const height = currentHost.clientHeight || 540;
-			camera.aspect = width / height;
+			const aspect = width / height;
+			const pull = aspect < 1.1 ? 1 + (1.1 - aspect) * 0.42 : 1;
+			camera.aspect = aspect;
+			camera.fov = Math.min(
+				CAMERA_FOV * (aspect < 1 ? 1 + (1 - aspect) * 0.35 : 1),
+				46,
+			);
+			camera.position.set(CAMERA_X * pull, CAMERA_Y * pull, CAMERA_Z * pull);
+			camera.lookAt(0, CAMERA_TARGET_Y, 0);
 			camera.updateProjectionMatrix();
 			renderer.setSize(width, height, false);
 			if (reduceMotion && animate) renderStaticFrame();
@@ -208,60 +228,109 @@ export function HeroScene() {
 				renderer = nextRenderer;
 				await nextRenderer.init();
 				nextRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+				nextRenderer.toneMapping = THREE.NeutralToneMapping;
+				nextRenderer.shadowMap.enabled = true;
 				if (cancelled) {
 					dispose();
 					return;
 				}
 
-				scene = new THREE.Scene();
-				scene.background = new THREE.Color(0x0f0f11);
-				scene.fog = new THREE.Fog(0x0f0f11, 10, 23);
-				camera = new THREE.PerspectiveCamera(34, 1, 0.1, 30);
-				camera.position.set(8.2, 5.8, 9.2);
-				camera.lookAt(0, 0.8, 0);
+				function readTokenColor(token: string) {
+					const raw = getComputedStyle(document.documentElement)
+						.getPropertyValue(token)
+						.trim();
+					return new THREE.Color(raw.length > 0 ? raw : 0x18181b);
+				}
 
-				const ambient = new THREE.AmbientLight(0x697080, 1.7);
-				scene.add(ambient);
-				const keyLight = new THREE.DirectionalLight(0xc5d4ff, 3.2);
-				keyLight.position.set(-4, 8, 6);
-				scene.add(keyLight);
-				const fillLight = new THREE.DirectionalLight(0x7ba2ff, 1.1);
-				fillLight.position.set(5, 3, -4);
-				scene.add(fillLight);
+				function tokenLuma(token: string) {
+					const color = readTokenColor(token);
+					return color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722;
+				}
+
+				const themeColorBindings: Array<{
+					uniform: { value: import("three").Color };
+					read: () => import("three").Color;
+				}> = [];
+
+				function bindColor(read: () => import("three").Color) {
+					const uniform = TSL.uniform(read());
+					themeColorBindings.push({ uniform, read });
+					return uniform;
+				}
 
 				function material(
-					colorValue: number,
+					read: () => import("three").Color,
 					roughness = 0.72,
 					metalness = 0.12,
 				) {
 					const nextMaterial = new THREE.MeshStandardNodeMaterial();
-					nextMaterial.colorNode = TSL.color(colorValue);
+					nextMaterial.colorNode = bindColor(read);
 					nextMaterial.roughnessNode = TSL.float(roughness);
 					nextMaterial.metalnessNode = TSL.float(metalness);
 					return addDisposable(nextMaterial);
 				}
 
+				scene = new THREE.Scene();
+				const backgroundColor = readTokenColor("--bg");
+				scene.background = backgroundColor;
+				const sceneFog = new THREE.Fog(backgroundColor.clone(), 10, 23);
+				scene.fog = sceneFog;
+				camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.1, 40);
+				camera.position.set(CAMERA_X, CAMERA_Y, CAMERA_Z);
+				camera.lookAt(0, CAMERA_TARGET_Y, 0);
+
+				const ambient = new THREE.AmbientLight(0x697080, 1.7);
+				scene.add(ambient);
+				const keyLight = new THREE.DirectionalLight(0xc5d4ff, 3.2);
+				keyLight.position.set(-4, 8, 6);
+				keyLight.castShadow = true;
+				keyLight.shadow.mapSize.set(1024, 1024);
+				keyLight.shadow.camera.left = -7;
+				keyLight.shadow.camera.right = 7;
+				keyLight.shadow.camera.top = 6;
+				keyLight.shadow.camera.bottom = -6;
+				keyLight.shadow.camera.near = 1;
+				keyLight.shadow.camera.far = 22;
+				keyLight.shadow.bias = -0.0008;
+				scene.add(keyLight);
+				const fillLight = new THREE.DirectionalLight(0x7ba2ff, 1.1);
+				fillLight.position.set(5, 3, -4);
+				scene.add(fillLight);
+
 				const floorGeometry = addDisposable(
 					new THREE.BoxGeometry(12, 0.16, 7.6),
 				);
-				const floor = new THREE.Mesh(floorGeometry, material(0x17171a, 0.9));
+				const floor = new THREE.Mesh(
+					floorGeometry,
+					material(() => readTokenColor("--surface"), 0.9),
+				);
 				floor.position.y = -0.18;
+				floor.receiveShadow = true;
 				scene.add(floor);
 
 				const laneGeometry = addDisposable(
 					new THREE.BoxGeometry(9.6, 0.16, 1.12),
 				);
-				const laneMaterial = material(0x24252a, 0.76, 0.28);
+				const laneMaterial = material(
+					() => readTokenColor("--surface-raised"),
+					0.76,
+					0.28,
+				);
 				for (const z of LANE_Z) {
 					const lane = new THREE.Mesh(laneGeometry, laneMaterial);
 					lane.position.set(0, 0.02, z);
+					lane.receiveShadow = true;
 					scene.add(lane);
 				}
 
 				const railGeometry = addDisposable(
 					new THREE.BoxGeometry(9.9, 0.07, 0.07),
 				);
-				const railMaterial = material(0x4b4e57, 0.54, 0.65);
+				const railMaterial = material(
+					() => readTokenColor("--fg-muted"),
+					0.54,
+					0.65,
+				);
 				for (const z of [-2.72, -1.68, -0.52, 0.52, 1.68, 2.72]) {
 					const rail = new THREE.Mesh(railGeometry, railMaterial);
 					rail.position.set(0, 0.18, z);
@@ -271,11 +340,17 @@ export function HeroScene() {
 				const machineGeometry = addDisposable(
 					new THREE.BoxGeometry(0.86, 1.32, 0.82),
 				);
-				const machineMaterials = [
-					material(0x30333b, 0.7, 0.45),
-					material(0x353944, 0.68, 0.42),
-					material(0x2b3038, 0.72, 0.48),
-				];
+				const machineMaterials = [0.1, 0.18, 0.26].map((mix) =>
+					material(
+						() =>
+							readTokenColor("--surface-raised").lerp(
+								readTokenColor("--fg-muted"),
+								mix,
+							),
+						0.7,
+						0.45,
+					),
+				);
 				for (const [laneIndex, z] of LANE_Z.entries()) {
 					for (const x of STATION_X) {
 						const machine = new THREE.Mesh(
@@ -283,6 +358,7 @@ export function HeroScene() {
 							machineMaterials[laneIndex],
 						);
 						machine.position.set(x, 0.82, z);
+						machine.castShadow = true;
 						scene.add(machine);
 					}
 				}
@@ -290,39 +366,70 @@ export function HeroScene() {
 				const capGeometry = addDisposable(
 					new THREE.BoxGeometry(0.98, 0.08, 0.95),
 				);
-				const capMaterial = material(0x464a55, 0.52, 0.52);
+				const capMaterial = material(
+					() =>
+						readTokenColor("--fg-muted").lerp(readTokenColor("--line"), 0.35),
+					0.52,
+					0.52,
+				);
 				for (const z of LANE_Z) {
 					for (const x of STATION_X) {
 						const cap = new THREE.Mesh(capGeometry, capMaterial);
 						cap.position.set(x, 1.52, z);
+						cap.castShadow = true;
 						scene.add(cap);
 					}
 				}
 
-				const signalGeometry = addDisposable(
-					new THREE.BoxGeometry(0.16, 0.16, 0.16),
+				const stemGeometry = addDisposable(
+					new THREE.BoxGeometry(0.08, 0.32, 0.08),
 				);
+				const stemMaterial = material(
+					() => readTokenColor("--fg-muted"),
+					0.5,
+					0.55,
+				);
+				const signalGeometry = addDisposable(
+					new THREE.BoxGeometry(0.2, 0.2, 0.2),
+				);
+				const signalColor = TSL.uniform(readTokenColor("--ok"));
+				themeColorBindings.push({
+					uniform: signalColor,
+					read: () => readTokenColor("--ok"),
+				});
 				for (const z of LANE_Z) {
+					const stem = new THREE.Mesh(stemGeometry, stemMaterial);
+					stem.position.set(3.46, 1.72, z);
+					scene.add(stem);
 					const signalMaterial = addDisposable(
 						new THREE.MeshStandardNodeMaterial(),
 					);
 					const signalEmissive = TSL.uniform(SIGNAL_DIM);
-					signalMaterial.colorNode = TSL.color(0x4ec98f);
-					signalMaterial.emissiveNode = TSL.color(0x4ec98f).mul(signalEmissive);
+					signalMaterial.colorNode = signalColor;
+					signalMaterial.emissiveNode = signalColor.mul(signalEmissive);
 					signalMaterial.roughnessNode = TSL.float(0.45);
 					signalMaterial.metalnessNode = TSL.float(0.18);
 					signalEmissives.push(signalEmissive);
 					const signal = new THREE.Mesh(signalGeometry, signalMaterial);
-					signal.position.set(3.46, 1.67, z);
+					signal.position.set(3.46, 1.96, z);
 					scene.add(signal);
 				}
 
 				const blockGeometry = addDisposable(
 					new THREE.BoxGeometry(0.54, 0.22, 0.68),
 				);
-				const blockColors = [0x7ba2ff, 0x9aa3b8, 0x4ec98f, 0x68718a];
-				const blockMaterials = blockColors.map((colorValue) =>
-					material(colorValue, 0.62, 0.26),
+				const blockReads = [
+					() => readTokenColor("--accent"),
+					() => readTokenColor("--fg-muted"),
+					() => readTokenColor("--ok"),
+					() =>
+						readTokenColor("--surface-raised").lerp(
+							readTokenColor("--line"),
+							0.45,
+						),
+				];
+				const blockMaterials = blockReads.map((read) =>
+					material(read, 0.62, 0.26),
 				);
 				const animatedGroup = new THREE.Group();
 				scene.add(animatedGroup);
@@ -335,6 +442,7 @@ export function HeroScene() {
 							],
 						);
 						mesh.position.set(x, BLOCK_Y, z);
+						mesh.castShadow = true;
 						animatedGroup.add(mesh);
 						movingBlocks.push({ mesh, laneIndex, stationIndex });
 					}
@@ -343,7 +451,11 @@ export function HeroScene() {
 				const supportGeometry = addDisposable(
 					new THREE.BoxGeometry(0.1, 2.7, 0.1),
 				);
-				const supportMaterial = material(0x4b4e57, 0.55, 0.6);
+				const supportMaterial = material(
+					() => readTokenColor("--fg-muted"),
+					0.55,
+					0.6,
+				);
 				for (const x of [-4.65, 4.65]) {
 					for (const z of [-2.85, 2.85]) {
 						const support = new THREE.Mesh(supportGeometry, supportMaterial);
@@ -361,10 +473,38 @@ export function HeroScene() {
 				const carriageGeometry = addDisposable(
 					new THREE.BoxGeometry(0.38, 0.18, 0.34),
 				);
-				const carriageMaterial = material(0x5c606b, 0.5, 0.7);
+				const carriageMaterial = material(
+					() => readTokenColor("--fg-muted"),
+					0.5,
+					0.7,
+				);
 				carriage = new THREE.Mesh(carriageGeometry, carriageMaterial);
 				carriage.position.set(GANTRY_X_MIN, GANTRY_Y, 0);
+				carriage.castShadow = true;
 				scene.add(carriage);
+
+				handleThemeChange = () => {
+					if (!scene || !renderer) return;
+					const bg = readTokenColor("--bg");
+					backgroundColor.copy(bg);
+					sceneFog.color.copy(bg);
+					const dark = tokenLuma("--bg") < 0.5;
+					sceneFog.near = dark ? 10 : 16;
+					sceneFog.far = dark ? 24 : 32;
+					for (const binding of themeColorBindings) {
+						binding.uniform.value.copy(binding.read());
+					}
+					ambient.color.copy(readTokenColor("--fg-muted"));
+					ambient.intensity = dark ? 1.45 : 1.9;
+					keyLight.color
+						.copy(readTokenColor("--fg"))
+						.lerp(readTokenColor("--accent"), dark ? 0.14 : 0.08);
+					keyLight.intensity = dark ? 2.7 : 2.15;
+					fillLight.color.copy(readTokenColor("--accent"));
+					fillLight.intensity = dark ? 0.85 : 0.5;
+					renderer.toneMappingExposure = dark ? 1.06 : 1;
+					if (reduceMotion) renderStaticFrame();
+				};
 
 				motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 				reduceMotion = motionQuery.matches;
@@ -375,9 +515,19 @@ export function HeroScene() {
 					dispose();
 					return;
 				}
+				colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+				colorSchemeQuery.addEventListener("change", handleThemeChange);
+				themeObserver = new MutationObserver(handleThemeChange);
+				themeObserver.observe(document.documentElement, {
+					attributes: true,
+					attributeFilter: ["data-theme"],
+				});
+				hostResizeObserver = new ResizeObserver(handleResize);
+				hostResizeObserver.observe(currentHost);
 				currentHost.appendChild(nextRenderer.domElement);
 				nextRenderer.domElement.setAttribute("aria-hidden", "true");
 				nextRenderer.domElement.setAttribute("data-renderer", "webgpu");
+				handleThemeChange();
 				handleResize();
 
 				animate = () => {
@@ -414,16 +564,14 @@ export function HeroScene() {
 	}, []);
 
 	return (
-		<div className="hero-scene-stage" ref={hostRef}>
-			{status !== "ready" && (
-				<HeroSceneFallback
-					message={
-						status === "loading"
-							? "Preparing factory view"
-							: "WebGPU scene unavailable"
-					}
-				/>
-			)}
+		<div className="hero-scene-stage" data-status={status} ref={hostRef}>
+			<HeroSceneFallback
+				message={
+					status === "fallback"
+						? "WebGPU scene unavailable"
+						: "Preparing factory view"
+				}
+			/>
 		</div>
 	);
 }
