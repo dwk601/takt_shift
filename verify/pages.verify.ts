@@ -20,6 +20,77 @@ function read(relativePath: string): string {
 	return readFileSync(join(repoRoot, relativePath), "utf8");
 }
 
+/**
+ * The opening tag of `<name ...>`, brace- and quote-aware so a `{ ... }` prop
+ * or a `>` inside a string cannot be mistaken for the end of the tag.
+ */
+function openTag(source: string, name: string): string {
+	const start = source.indexOf(`<${name}`);
+	assert.ok(start >= 0, `expected a <${name}> element`);
+	let depth = 0;
+	let quote: string | null = null;
+	for (let index = start; index < source.length; index += 1) {
+		const char = source[index];
+		if (quote) {
+			if (char === quote) quote = null;
+			continue;
+		}
+		if (char === '"' || char === "'" || char === "`") quote = char;
+		else if (char === "{") depth += 1;
+		else if (char === "}") depth -= 1;
+		else if (char === ">" && depth === 0) return source.slice(start, index + 1);
+	}
+	throw new Error(`unterminated <${name}> tag`);
+}
+
+/** Every opening tag of `<name ...>`, in source order. */
+function openTags(source: string, name: string): string[] {
+	const tags: string[] = [];
+	let cursor = 0;
+	for (;;) {
+		const start = source.indexOf(`<${name}`, cursor);
+		if (start < 0) return tags;
+		const tag = openTag(source.slice(start), name);
+		tags.push(tag);
+		cursor = start + tag.length;
+	}
+}
+
+/** The balanced `{ ... }` span whose opening brace sits at `open`. */
+function braceSpan(source: string, open: number): string {
+	assert.ok(
+		open >= 0 && source[open] === "{",
+		"expected a { at the requested offset",
+	);
+	let depth = 0;
+	let quote: string | null = null;
+	for (let index = open; index < source.length; index += 1) {
+		const char = source[index];
+		if (quote) {
+			if (char === quote) quote = null;
+			continue;
+		}
+		if (char === '"' || char === "'" || char === "`") quote = char;
+		else if (char === "{") depth += 1;
+		else if (char === "}") {
+			depth -= 1;
+			if (depth === 0) return source.slice(open, index + 1);
+		}
+	}
+	throw new Error("unterminated { } span");
+}
+
+/** The one opening tag of `<name ...>` whose attributes mention `marker`. */
+function taggedWith(source: string, name: string, marker: string): string {
+	const matches = openTags(source, name).filter((tag) => tag.includes(marker));
+	assert.equal(
+		matches.length,
+		1,
+		`expected exactly one <${name}> carrying ${marker}, found ${matches.length}`,
+	);
+	return matches[0];
+}
+
 const routeTree = read("src/routeTree.gen.ts");
 
 /** The sandbox pages, all of which now live under /workspace. */
@@ -324,6 +395,218 @@ test("landing: the hero scene freezes when reduced motion is requested", () => {
 		/if \(!reduceMotion\)/.test(animate),
 		"even a running loop must skip the motion integration under reduced motion",
 	);
+});
+
+/* ------------------------------------------------------------------ *
+ * The landing hero: one accessible name, one call to action, one status.
+ *
+ * The height and layer geometry that these contracts depend on is asserted
+ * against src/styles.css in verify/visual-system.verify.ts. These checks own
+ * the markup side: what is named, what is mounted, and what each arm offers.
+ * ------------------------------------------------------------------ */
+
+const LANDING_FILES = [
+	"src/routes/index.tsx",
+	"src/components/landing/hero-scene.tsx",
+	"src/components/landing/hero-scene-fallback.tsx",
+];
+
+test("landing: the scene frame is the one accessible name for the visual", () => {
+	const source = read("src/routes/index.tsx");
+	const frame = taggedWith(source, "div", "landing-scene-frame");
+	assert.ok(
+		/role="img"/.test(frame),
+		`the scene frame must expose the visual as an image, got: ${frame.trim()}`,
+	);
+	const label = frame.match(/aria-label="([^"]*)"/);
+	assert.ok(
+		label && label[1].trim().length > 0,
+		`role="img" without a name is an unnamed node, got: ${frame.trim()}`,
+	);
+	assert.equal(
+		label[1],
+		"Factory schedule visual",
+		"the visual's accessible name is contract; it is what a screen reader announces",
+	);
+
+	// The frame renders on the server and is never swapped out, so the name
+	// survives the ClientOnly fallback, the Suspense fallback, and the scene.
+	const frameEnd = source.indexOf(frame) + frame.length;
+	const frameClose = source.indexOf("</div>", frameEnd);
+	assert.ok(frameClose > frameEnd, "the scene frame must close");
+	const children = source.slice(frameEnd, frameClose);
+	assert.equal(
+		/<div\b/.test(children),
+		false,
+		"a nested <div> would break this span; keep the frame a single wrapper",
+	);
+	for (const child of ["<ClientOnly", "<Suspense", "<HeroScene"]) {
+		assert.ok(
+			children.includes(child),
+			`${child} must render inside the named frame, not around it`,
+		);
+	}
+	const markupStart = source.indexOf("<main");
+	assert.ok(markupStart >= 0, "the landing renders a <main> landmark");
+	const beforeFrame = source.slice(markupStart, source.indexOf(frame));
+	assert.equal(
+		/<ClientOnly\b|<Suspense\b/.test(beforeFrame),
+		false,
+		`nothing may gate the frame itself; an unhydrated visitor still gets the name: ${beforeFrame.trim()}`,
+	);
+
+	// Exactly one name, on the frame. A second one on the fallback or the stage
+	// would announce the same visual twice as the layers swap.
+	for (const [pattern, what] of [
+		[/aria-label="Factory schedule visual"/g, "the visual's accessible name"],
+		[/role="img"/g, 'role="img"'],
+	] as [RegExp, string][]) {
+		const owners = LANDING_FILES.flatMap((file) =>
+			[...read(file).matchAll(pattern)].map(() => file),
+		);
+		assert.deepEqual(
+			owners,
+			["src/routes/index.tsx"],
+			`${what} must appear exactly once, on the frame; found in ${owners.join(", ") || "nothing"}`,
+		);
+	}
+});
+
+test("landing: the fallback is a layer inside the frame, not a second image", () => {
+	const source = read("src/components/landing/hero-scene-fallback.tsx");
+	const root = taggedWith(source, "div", "hero-scene-fallback");
+	assert.equal(
+		/\brole=|\baria-label=/.test(root),
+		false,
+		`the frame already names this visual; a second name double-announces it: ${root.trim()}`,
+	);
+	const map = taggedWith(source, "div", "hero-fallback-map");
+	assert.ok(
+		/aria-hidden="true"/.test(map),
+		`the decorative lane diagram must stay out of the accessibility tree: ${map.trim()}`,
+	);
+	// The message is the only text a reader needs; it must still be real text.
+	assert.ok(
+		/\{message\}/.test(source),
+		"the fallback must render its message prop, not a hard-coded caption",
+	);
+	assert.ok(
+		/message = "WebGPU scene unavailable"/.test(source),
+		"the unsupported-GPU wording is the default message",
+	);
+});
+
+test("landing: the hero stage publishes its status so the reveal has a target", () => {
+	const source = read("src/components/landing/hero-scene.tsx");
+	const stage = taggedWith(source, "div", "hero-scene-stage");
+	assert.ok(
+		/data-status=\{[^}]*\bstatus\b[^}]*\}/.test(stage),
+		`src/styles.css reveals the canvas through [data-status="ready"], so the stage must publish its status, got: ${stage.trim()}`,
+	);
+	const stageEnd = source.indexOf(stage) + stage.length;
+	const children = source.slice(stageEnd, source.indexOf("</div>", stageEnd));
+	assert.ok(
+		/<HeroSceneFallback\b/.test(children),
+		"the fallback is the lower layer of the stage, not a sibling of it",
+	);
+	assert.equal(
+		/\bstatus\s*!==?\s*"ready"\s*&&/.test(children),
+		false,
+		`the ready fade needs the fallback still mounted - src/styles.css gives it opacity: 0 and pointer-events: none - so it must not be unmounted at ready, got: ${children.trim()}`,
+	);
+	assert.ok(
+		/^<HeroSceneFallback\b/.test(children.trim()),
+		`the fallback must be the stage's unconditional first layer, got: ${children.trim()}`,
+	);
+	assert.ok(
+		children.includes('"Preparing factory view"') &&
+			children.includes('"WebGPU scene unavailable"'),
+		"the mounted layer still distinguishes loading from unsupported",
+	);
+});
+
+test("landing: the three call-to-action arms keep their element, copy and target", () => {
+	const source = read("src/routes/index.tsx");
+	const region = braceSpan(source, source.search(/\{\s*isPending\s*\?/));
+	const toSignedIn = /\)\s*:\s*session\s*\?\s*\(/.exec(region);
+	assert.ok(
+		toSignedIn,
+		"the call to action must branch pending -> signed in -> signed out",
+	);
+	const afterSignedIn = toSignedIn.index + toSignedIn[0].length;
+	const toSignedOut = /\)\s*:\s*\(/.exec(region.slice(afterSignedIn));
+	assert.ok(toSignedOut, "the signed-out arm must be the final branch");
+	const arms: [string, string][] = [
+		["pending", region.slice(0, toSignedIn.index)],
+		[
+			"signed in",
+			region.slice(afterSignedIn, afterSignedIn + toSignedOut.index),
+		],
+		[
+			"signed out",
+			region.slice(afterSignedIn + toSignedOut.index + toSignedOut[0].length),
+		],
+	];
+	const [pending, signedIn, signedOut] = arms.map(([, arm]) => arm);
+
+	assert.ok(
+		/<button\b/.test(pending) && /type="button"/.test(pending),
+		`an unresolved session renders a button, never a link: ${pending.trim()}`,
+	);
+	assert.ok(
+		/\bdisabled\b/.test(pending) && pending.includes("Checking session"),
+		`the pending control must stay disabled and read "Checking session": ${pending.trim()}`,
+	);
+
+	assert.ok(
+		/<Link\b/.test(signedIn),
+		`a signed-in visitor gets a router Link, not a document navigation: ${signedIn.trim()}`,
+	);
+	assert.ok(
+		/to="\/workspace"/.test(signedIn) && signedIn.includes("Open workspace"),
+		`the signed-in arm must read "Open workspace" and point at /workspace: ${signedIn.trim()}`,
+	);
+	assert.equal(
+		/\bhref=/.test(signedIn),
+		false,
+		"the in-app destination must not fall back to a raw href",
+	);
+
+	assert.ok(
+		/<a\b/.test(signedOut),
+		`/sign-in is outside the typed route tree, so the signed-out arm is a plain anchor: ${signedOut.trim()}`,
+	);
+	assert.ok(
+		/href="\/sign-in"/.test(signedOut) && />\s*Sign in\s*</.test(signedOut),
+		`the signed-out arm must read "Sign in" and point at /sign-in: ${signedOut.trim()}`,
+	);
+	assert.equal(
+		/\bto=/.test(signedOut),
+		false,
+		"the signed-out arm must not also declare a router destination",
+	);
+
+	// Tightening the vertical rhythm must not shrink the hit target or restyle
+	// one arm out of step with the other two.
+	for (const [name, arm] of arms) {
+		const list = arm.match(/className="([^"]*)"/);
+		assert.ok(list, `the ${name} control must carry a className`);
+		for (const utility of ["min-h-11", "inline-flex", "rounded"]) {
+			assert.ok(
+				new RegExp(`(?:^|\\s)${utility}(?:\\s|$)`).test(list[1]),
+				`the ${name} control must keep ${utility}: "${list[1]}"`,
+			);
+		}
+	}
+
+	// One arm renders at a time, so each string may exist only once.
+	for (const copy of ["Checking session", "Open workspace", "Sign in"]) {
+		assert.equal(
+			(source.match(new RegExp(copy, "g")) ?? []).length,
+			1,
+			`"${copy}" is the copy for exactly one call-to-action arm`,
+		);
+	}
 });
 
 test("routes: sign-in lands the user on /workspace", () => {

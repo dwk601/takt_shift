@@ -818,4 +818,384 @@ test("shell: the sandbox drives the root boundary from state.status", () => {
 	);
 });
 
+// ---------------------------------------------------------------------------
+// 14. The landing first viewport: one header-linked height, one layered scene.
+//
+// The markup side of these contracts (accessible name, mounted layers, call to
+// action) is asserted in verify/pages.verify.ts. These checks own the geometry:
+// what sets the height, what sizes the frame, and what fades.
+// ---------------------------------------------------------------------------
+
+const landingRoutePath = join(srcRoot, "routes/index.tsx");
+
+/** Bodies of every rule in `scope` whose selector list is exactly `selector`. */
+function cssRules(scope: string, selector: string): string[] {
+	const escaped = selector
+		.trim()
+		.split(/\s+/)
+		.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+		.join("\\s+");
+	const pattern = new RegExp(`(?:^|[};])\\s*${escaped}\\s*\\{`, "g");
+	return [...scope.matchAll(pattern)].map((match) =>
+		balanced(scope, match.index + match[0].length - 1, "{}").slice(1, -1),
+	);
+}
+
+/** The single rule body for `selector`; fails when absent or duplicated. */
+function cssRule(scope: string, selector: string): string {
+	const found = cssRules(scope, selector);
+	assert.equal(
+		found.length,
+		1,
+		`src/styles.css must declare exactly one \`${selector}\` rule in this scope, found ${found.length}`,
+	);
+	return found[0];
+}
+
+/** Declaration map for a rule body, whitespace-normalised. */
+function cssDeclarations(body: string): Record<string, string> {
+	const map: Record<string, string> = {};
+	for (const match of body
+		.replace(/\{[^{}]*\}/g, "")
+		.matchAll(/([-a-zA-Z][-a-zA-Z0-9]*)\s*:\s*([^;]+);/g)) {
+		map[match[1]] = match[2].trim().replace(/\s+/g, " ");
+	}
+	return map;
+}
+
+/** Every rule in `scope` as a normalised selector list plus its body. */
+function cssRuleList(scope: string): { selectors: string[]; body: string }[] {
+	const found: { selectors: string[]; body: string }[] = [];
+	let cursor = 0;
+	for (;;) {
+		const open = scope.indexOf("{", cursor);
+		if (open < 0) return found;
+		const prelude = scope.slice(cursor, open).trim();
+		const block = balanced(scope, open, "{}");
+		if (!prelude.startsWith("@")) {
+			found.push({
+				selectors: prelude
+					.split(",")
+					.map((entry) => entry.replace(/\s+/g, " ").trim())
+					.filter(Boolean),
+				body: block.slice(1, -1),
+			});
+		}
+		cursor = open + block.length;
+	}
+}
+
+/** The stylesheet with every at-rule block (media, theme, font-face) removed. */
+function topLevelRules(styles: string): string {
+	let kept = "";
+	let cursor = 0;
+	for (;;) {
+		const at = styles.indexOf("@", cursor);
+		if (at < 0) return kept + styles.slice(cursor);
+		const open = styles.indexOf("{", at);
+		if (open < 0) return kept + styles.slice(cursor, at);
+		const block = balanced(styles, open, "{}");
+		kept += styles.slice(cursor, at);
+		cursor = open + block.length;
+	}
+}
+
+/** Body of the at-rule block whose prelude matches `pattern`. */
+function atRuleBlock(styles: string, pattern: RegExp, label: string): string {
+	const match = pattern.exec(styles);
+	assert.ok(match, `src/styles.css must declare ${label}`);
+	const open = styles.indexOf("{", match.index + match[0].length);
+	assert.ok(open >= 0, `${label} must open a block`);
+	return balanced(styles, open, "{}").slice(1, -1);
+}
+
+/** A height utility at any breakpoint: h-, min-h-, max-h-. */
+const HEIGHT_UTILITY =
+	/(?:^|[\s"])(?:(?:sm|md|lg|xl|2xl):)?(?:min-|max-)?h-[^\s"]+/;
+
+const FIRST_VIEWPORT = /^calc\(\s*100svh\s*-\s*var\(\s*--landing-chrome\s*\)\s*\)$/;
+
+test("landing: one header-linked svh height owns the first viewport", () => {
+	const styles = read(stylesPath);
+	const top = topLevelRules(styles);
+	const desktop = atRuleBlock(
+		styles,
+		/@media\s*\(\s*min-width:\s*1024px\s*\)/,
+		"@media (min-width: 1024px)",
+	);
+
+	const hero = cssDeclarations(cssRule(top, ".landing-hero"));
+	assert.ok(
+		/^[\d.]+(?:rem|px|em)$/.test(hero["--landing-chrome"] ?? ""),
+		`.landing-hero must name the header chrome as a length, got: ${hero["--landing-chrome"] ?? "nothing"}`,
+	);
+	assert.ok(
+		FIRST_VIEWPORT.test(hero["min-height"] ?? ""),
+		`the small-screen hero must reserve the viewport minus the chrome, got: ${hero["min-height"] ?? "nothing"}`,
+	);
+	assert.equal(
+		hero.height,
+		undefined,
+		"a stacked hero must be allowed to grow past the fold; only min-height is pinned",
+	);
+
+	const heroDesktop = cssDeclarations(cssRule(desktop, ".landing-hero"));
+	assert.ok(
+		FIRST_VIEWPORT.test(heroDesktop.height ?? ""),
+		`the two-column hero must be exactly the viewport minus the chrome, got: ${heroDesktop.height ?? "nothing"}`,
+	);
+
+	// One name for the chrome, and every viewport height goes through it: a
+	// second literal would drift the moment the header padding changes.
+	assert.equal(
+		(styles.match(/--landing-chrome\s*:/g) ?? []).length,
+		1,
+		"the header chrome height must be declared exactly once",
+	);
+	const viewportUnits = (styles.match(/100svh/g) ?? []).length;
+	const linked = (
+		styles.match(/calc\(\s*100svh\s*-\s*var\(\s*--landing-chrome\s*\)\s*\)/g) ??
+		[]
+	).length;
+	assert.equal(
+		linked,
+		viewportUnits,
+		`every 100svh must subtract var(--landing-chrome); ${viewportUnits - linked} bare use(s) remain`,
+	);
+	assert.equal(viewportUnits, 2, "the small-screen and desktop heights, and no more");
+	const unsafeUnits = [...styles.matchAll(/\b[\d.]+(?:dvh|lvh|vh)\b/g)].map(
+		(match) => match[0],
+	);
+	assert.deepEqual(
+		unsafeUnits,
+		[],
+		`svh is the unit that survives a mobile URL bar; found ${unsafeUnits.join(", ")}`,
+	);
+
+	// Nothing else may claim a viewport height, or the page scrolls by the
+	// difference between the two claims.
+	for (const rule of cssRuleList(top)) {
+		if (!rule.selectors.some((selector) => selector.includes(".landing-page")))
+			continue;
+		const decls = cssDeclarations(rule.body);
+		for (const property of ["height", "min-height", "max-height"]) {
+			assert.equal(
+				decls[property],
+				undefined,
+				`\`${rule.selectors.join(", ")}\` must not also set ${property}; .landing-hero owns the first viewport`,
+			);
+		}
+	}
+	const landing = read(landingRoutePath);
+	for (const [element, tag] of [
+		["main", openTag(landing, "main")],
+		["section", openTag(landing, "section")],
+	] as [string, string][]) {
+		assert.equal(
+			HEIGHT_UTILITY.test(tag),
+			false,
+			`<${element}> must not pin a height utility; the height comes from .landing-hero: ${tag.trim()}`,
+		);
+	}
+});
+
+test("landing: the scene frame holds 4/3 on small screens and fills the desktop row", () => {
+	const styles = read(stylesPath);
+	const top = topLevelRules(styles);
+	const desktop = atRuleBlock(
+		styles,
+		/@media\s*\(\s*min-width:\s*1024px\s*\)/,
+		"@media (min-width: 1024px)",
+	);
+
+	const frame = cssDeclarations(cssRule(top, ".landing-scene-frame"));
+	assert.ok(
+		/^4\s*\/\s*3$/.test(frame["aspect-ratio"] ?? ""),
+		`the stacked scene must keep a 4/3 box instead of a fixed pixel height, got: ${frame["aspect-ratio"] ?? "nothing"}`,
+	);
+	assert.equal(frame.width, "100%", "the frame spans its column");
+	assert.equal(
+		frame.position,
+		"relative",
+		"the frame is the containing block for the absolutely positioned stage",
+	);
+	assert.equal(
+		frame["min-width"],
+		"0",
+		"a grid item needs min-width: 0 or a wide canvas blows out the track",
+	);
+	for (const property of ["height", "min-height"]) {
+		assert.equal(
+			frame[property],
+			undefined,
+			`the small-screen frame is sized by its aspect ratio; ${property} would fight it`,
+		);
+	}
+
+	const frameDesktop = cssDeclarations(cssRule(desktop, ".landing-scene-frame"));
+	assert.equal(
+		frameDesktop["aspect-ratio"],
+		"auto",
+		"a retained aspect ratio would stop the frame filling the fixed-height row",
+	);
+	assert.equal(
+		frameDesktop["align-self"],
+		"stretch",
+		"on desktop the frame fills the hero row rather than sizing to content",
+	);
+	assert.equal(
+		frameDesktop["min-height"],
+		"0",
+		"min-height: 0 keeps the stretched frame inside the viewport-height row",
+	);
+
+	// The CSS breakpoint and the utility breakpoint that splits the columns must
+	// be the same one, or the frame changes shape a step early or late.
+	const landing = read(landingRoutePath);
+	const section = openTag(landing, "section");
+	assert.ok(
+		/(?:^|[\s"])lg:grid-cols-/.test(section),
+		`the two-column split is an lg: utility, which is the 1024px breakpoint: ${section.trim()}`,
+	);
+	const frameTag = openTags(landing, "div").find((tag) =>
+		tag.includes("landing-scene-frame"),
+	);
+	assert.ok(frameTag, "the landing must render a .landing-scene-frame element");
+	assert.equal(
+		HEIGHT_UTILITY.test(frameTag),
+		false,
+		`the frame must not pin a utility height; the aspect ratio and the row size it: ${frameTag.trim()}`,
+	);
+	assert.equal(
+		/(?:^|[\s"])(?:(?:sm|md|lg|xl|2xl):)?aspect-/.test(frameTag),
+		false,
+		`the aspect ratio is responsive and lives in src/styles.css, not in a static utility: ${frameTag.trim()}`,
+	);
+});
+
+test("landing: the stage layers the fallback under the canvas and reveals on ready", () => {
+	const top = topLevelRules(read(stylesPath));
+
+	const stage = cssDeclarations(cssRule(top, ".hero-scene-stage"));
+	assert.equal(stage.position, "absolute", "the stage fills the frame exactly");
+	assert.equal(stage.inset, "0", "the stage fills the frame exactly");
+	assert.equal(stage.overflow, "hidden", "the canvas must not paint outside");
+	for (const property of ["height", "min-height"]) {
+		assert.equal(
+			stage[property],
+			undefined,
+			`an inset stage must not also claim a ${property}; the frame is the only sizer`,
+		);
+	}
+
+	const canvas = cssDeclarations(cssRule(top, ".hero-scene-stage canvas"));
+	const fallback = cssDeclarations(cssRule(top, ".hero-scene-fallback"));
+	for (const [label, layer] of [
+		["the canvas", canvas],
+		["the fallback", fallback],
+	] as [string, Record<string, string>][]) {
+		assert.equal(layer.position, "absolute", `${label} is a stacked layer`);
+		assert.equal(layer.inset, "0", `${label} covers the whole stage`);
+	}
+	assert.equal(
+		canvas.opacity,
+		"0",
+		"an uninitialised canvas is a blank rectangle; it stays hidden until ready",
+	);
+	assert.equal(
+		fallback.opacity,
+		"1",
+		"the fallback is what a visitor sees first, so it starts fully painted",
+	);
+	const above = Number(canvas["z-index"]);
+	const below = Number(fallback["z-index"]);
+	assert.ok(
+		Number.isFinite(above) && Number.isFinite(below) && above > below,
+		`the canvas must stack above the fallback, got canvas ${canvas["z-index"]} over fallback ${fallback["z-index"]}`,
+	);
+
+	const noStatus = cssDeclarations(
+		cssRule(top, ".hero-scene-stage:not([data-status]) canvas"),
+	);
+	assert.equal(
+		noStatus.opacity,
+		"1",
+		"with no status reported at all the canvas must not be stranded invisible",
+	);
+
+	const readyCanvas = cssDeclarations(
+		cssRule(top, '.hero-scene-stage[data-status="ready"] canvas'),
+	);
+	assert.equal(
+		readyCanvas.opacity,
+		"1",
+		"a ready scene reveals the canvas",
+	);
+	assert.ok(
+		/\bopacity\b/.test(readyCanvas.transition ?? ""),
+		`the reveal is a transition on opacity, got: ${readyCanvas.transition ?? "nothing"}`,
+	);
+
+	const readyFallback = cssDeclarations(
+		cssRule(top, '.hero-scene-stage[data-status="ready"] .hero-scene-fallback'),
+	);
+	assert.equal(
+		readyFallback.opacity,
+		"0",
+		"the fallback fades out under the revealed canvas",
+	);
+	assert.equal(
+		readyFallback["pointer-events"],
+		"none",
+		"a faded-out layer that still swallows clicks is worse than no layer",
+	);
+	assert.ok(
+		/\bopacity\b/.test(readyFallback.transition ?? ""),
+		`the fade-out is a transition on opacity, got: ${readyFallback.transition ?? "nothing"}`,
+	);
+});
+
+test("landing: reduced motion strips every hero reveal transition", () => {
+	const styles = read(stylesPath);
+	const reduced = atRuleBlock(
+		styles,
+		/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/,
+		"@media (prefers-reduced-motion: reduce)",
+	);
+	const neutralized = new Set(
+		cssRuleList(reduced)
+			.filter((rule) => /transition:\s*none\s*!important/.test(rule.body))
+			.flatMap((rule) => rule.selectors),
+	);
+
+	// Whatever animates the hero today must be listed; this stays true when a
+	// future reveal adds a transition to a new hero selector.
+	const animated = cssRuleList(topLevelRules(styles))
+		.filter((rule) => /(?:^|[;\s])transition(?:-duration)?\s*:/.test(rule.body))
+		.flatMap((rule) => rule.selectors)
+		.filter((selector) => selector.includes("hero-scene"));
+	assert.ok(
+		animated.length > 0,
+		"the reveal must be a CSS transition, or there is nothing here to disable",
+	);
+	for (const selector of animated) {
+		assert.ok(
+			neutralized.has(selector),
+			`\`${selector}\` animates but is not disabled under prefers-reduced-motion`,
+		);
+	}
+	// The resting layers are covered too, so a transition inherited or added to
+	// the base rules cannot slip past the block.
+	for (const selector of [".hero-scene-stage canvas", ".hero-scene-fallback"]) {
+		assert.ok(
+			neutralized.has(selector),
+			`the reduced-motion block must also neutralize \`${selector}\``,
+		);
+	}
+	assert.ok(
+		neutralized.has(".landing-page a"),
+		"the landing call to action must stay covered by the same block",
+	);
+});
+
 await run("visual-system");
