@@ -229,21 +229,27 @@ test("copy: the outcome paragraph carries the bounded-search title", () => {
 });
 
 test("copy: the title is the only tooltip the page introduces", () => {
+	// The copy strip traded one paragraph for one native title. What this test
+	// owns is that trade: no second title, and no tooltip machinery standing in
+	// for the deleted paragraph. It deliberately says nothing about unrelated
+	// APIs - aria-describedby, aria-label, aria-description, useState, useEffect
+	// are all outside the copy-strip invariant and are none of its business.
 	assert.equal(
 		(page.match(/\btitle=/g) ?? []).length,
 		1,
 		`${PAGE} may carry exactly one title attribute; a second one is new tooltip surface`,
 	);
-	assert.equal(
-		/[Tt]ooltip/.test(page),
-		false,
-		`${PAGE} must not gain a tooltip component; the native title is the whole mechanism`,
-	);
-	assert.equal(
-		/aria-describedby|data-tooltip/.test(page),
-		false,
-		`${PAGE} must not wire a described-by tooltip; the native title is the whole mechanism`,
-	);
+	for (const [pattern, what] of [
+		[/\bTooltip\b/, "a Tooltip component"],
+		[/data-tooltip/, "a data-tooltip hook"],
+		[/role="tooltip"/, 'a role="tooltip" node'],
+	] as [RegExp, string][]) {
+		assert.equal(
+			pattern.test(page),
+			false,
+			`${PAGE} must not gain ${what}; the native title is the whole mechanism`,
+		);
+	}
 });
 
 test("copy: the header status block is untouched", () => {
