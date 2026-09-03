@@ -6,6 +6,7 @@
  * `getSessionUserId()`.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
 	copyFileSync,
 	mkdirSync,
@@ -699,6 +700,163 @@ function columnNames(connection: InstanceType<typeof Database>): string[] {
 		.map((column) => column.name)
 		.sort();
 }
+
+test("migrations: 0003 is immutable and 0004 is appended forward-only", () => {
+	assert.deepEqual(
+		journalEntries(migrationsFolder).map((entry) => entry.tag),
+		[
+			"0000_third_purple_man",
+			"0001_dizzy_peter_quill",
+			"0002_multi_scenario_revisions",
+			"0003_thin_puppet_master",
+			"0004_realigned_catalog_backfill",
+		],
+		"0004 must be appended after the restored migration history",
+	);
+
+	for (const [migration, expectedSha256] of [
+		[
+			"0003_thin_puppet_master.sql",
+			"d90148667630cc734196bf0ddb9e97df88090ee3156abc0c3350e36f2a22e943",
+		],
+		[
+			"0004_realigned_catalog_backfill.sql",
+			"e8c338387ff927d7eab76214ebc766c19e51715ab869c0cfb1a1468b7a1716b2",
+		],
+	] as const) {
+		const actualSha256 = createHash("sha256")
+			.update(readFileSync(join(migrationsFolder, migration)))
+			.digest("hex");
+		assert.equal(
+			actualSha256,
+			expectedSha256,
+			`${migration} is applied history and must never be rewritten`,
+		);
+	}
+
+	const forwardMigration = readFileSync(
+		join(migrationsFolder, "0004_realigned_catalog_backfill.sql"),
+		"utf8",
+	);
+	assert.equal(
+		forwardMigration.startsWith(
+			"UPDATE `sandboxes` SET `catalog_json` = ",
+		),
+		true,
+		"0004 must be a catalog-only forward update",
+	);
+	assert.match(
+		forwardMigration,
+		/\sWHERE `catalog_json` = /,
+		"0004 must conditionally realign only rows still carrying the 0003 default",
+	);
+	assert.equal(
+		(forwardMigration.match(/;\s*$/g) ?? []).length,
+		1,
+		"0004 must contain exactly one terminated statement",
+	);
+	assert.equal(
+		/ALTER\s+TABLE|DROP\s+TABLE|DELETE\s+FROM|UPDATE\s+`sandboxes`\s+SET\s+`(?:committed|revisions|scenarios)_json`/i.test(
+			forwardMigration,
+		),
+		false,
+		"0004 must not rewrite schema, schedules, history, or scenarios",
+	);
+});
+
+test("migration 0004: only the legacy default catalog is realigned", () => {
+	const legacyRoot = mkdtempSync(join(tmpdir(), "takt-forward-0004-"));
+	const legacyFile = join(legacyRoot, "legacy.db");
+	try {
+		const through0003 = truncatedMigrations(legacyRoot, 4);
+		const connection = new Database(legacyFile);
+		migrate(drizzle(connection), { migrationsFolder: through0003 });
+
+		const state = createInitialState();
+		const preservedScenario = {
+			id: "preserved-scenario",
+			label: "Must survive 0004",
+			status: "draft",
+			branchedFromRevision: state.revision,
+			schedule: state.committed.schedule,
+		};
+		const insertDefault = connection.prepare(
+			"insert into sandboxes (user_id, status, revision, committed_json, revisions_json, scenarios_json, active_scenario_id) values (?, ?, ?, ?, ?, ?, ?)",
+		);
+		insertDefault.run(
+			"legacy-default",
+			"draft",
+			state.revision,
+			JSON.stringify(state.committed),
+			JSON.stringify(state.revisions),
+			JSON.stringify([preservedScenario]),
+			preservedScenario.id,
+		);
+		const custom = customCatalog();
+		connection
+			.prepare(
+				"insert into sandboxes (user_id, status, revision, catalog_json, committed_json, revisions_json, scenarios_json, active_scenario_id) values (?, ?, ?, ?, ?, ?, ?, ?)",
+			)
+			.run(
+				"custom-catalog",
+				"committed",
+				state.revision,
+				JSON.stringify(custom),
+				JSON.stringify(state.committed),
+				JSON.stringify(state.revisions),
+				"[]",
+				null,
+			);
+
+		const rows = () =>
+			connection
+				.prepare("select * from sandboxes order by user_id")
+				.all() as LegacyBackfilledRow[];
+		const before = rows();
+		const beforeCustom = before.find((row) => row.user_id === "custom-catalog");
+		const beforeLegacy = before.find((row) => row.user_id === "legacy-default");
+		assert.ok(beforeCustom && beforeLegacy);
+		assert.notDeepEqual(
+			JSON.parse(beforeLegacy.catalog_json as string),
+			SEED_CATALOG,
+			"the through-0003 fixture must carry the historical catalog default",
+		);
+
+		migrate(drizzle(connection), { migrationsFolder });
+		const after = rows();
+		const afterCustom = after.find((row) => row.user_id === "custom-catalog");
+		const afterLegacy = after.find((row) => row.user_id === "legacy-default");
+		assert.ok(afterCustom && afterLegacy);
+		assert.deepEqual(
+			afterCustom,
+			beforeCustom,
+			"0004 must leave a user-customized catalog and its row byte-identical",
+		);
+		assert.deepEqual(
+			JSON.parse(afterLegacy.catalog_json as string),
+			JSON.parse(JSON.stringify(SEED_CATALOG)),
+			"0004 must realign the untouched 0003 default to the tightened fixture",
+		);
+		const { catalog_json: beforeCatalog, ...beforeNonCatalog } = beforeLegacy;
+		const { catalog_json: afterCatalog, ...afterNonCatalog } = afterLegacy;
+		assert.notEqual(afterCatalog, beforeCatalog, "the legacy catalog must change");
+		assert.deepEqual(
+			afterNonCatalog,
+			beforeNonCatalog,
+			"0004 must preserve status, schedule history, scenarios, and selection",
+		);
+
+		migrate(drizzle(connection), { migrationsFolder });
+		assert.deepEqual(
+			rows(),
+			after,
+			"rerunning the full journal after 0004 must be idempotent",
+		);
+		connection.close();
+	} finally {
+		rmSync(legacyRoot, { recursive: true, force: true });
+	}
+});
 
 test("migration 0002: legacy rows are backfilled onto the new columns", () => {
 	const legacyRoot = mkdtempSync(join(tmpdir(), "takt-legacy-"));
