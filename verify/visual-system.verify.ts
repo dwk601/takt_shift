@@ -790,9 +790,10 @@ test("shell: the root header is inert and aria-hidden while a review is open", (
 	);
 	const headerStart = root.indexOf("<header");
 	const header = root.slice(headerStart, root.indexOf("</header>", headerStart));
-	assert.ok(
-		header.includes("<HeaderUser"),
-		"the account controls must live inside the inerted header",
+	assert.equal(
+		header.includes("HeaderUser"),
+		false,
+		"the public workspace has no account controls; sign-in chrome must not return",
 	);
 	assert.ok(
 		/const \[inReview, setInReview\] = useState\(false\)/.test(root),

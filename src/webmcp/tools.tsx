@@ -11,7 +11,6 @@ import {
 	type Violation,
 	type ViolationCode,
 } from "../domain/types";
-import { authClient } from "../lib/auth-client";
 import type { Command } from "../state/commands";
 import {
 	useScenarioSnapshot,
@@ -157,7 +156,7 @@ function currentScenario(state: SandboxState): Scenario {
 	return activeScenario(state) ?? asScenario(state.committed, state.revision);
 }
 
-function AuthenticatedReadTools() {
+function SandboxReadTools() {
 	const { getState } = useScenarioStore();
 
 	useWebMCP(
@@ -413,12 +412,12 @@ function DraftTools() {
 	return null;
 }
 
-function AuthenticatedTools() {
+function SandboxTools() {
 	const state = useScenarioSnapshot();
 
 	return (
 		<>
-			<AuthenticatedReadTools />
+			<SandboxReadTools />
 			{state.status !== "in_review" &&
 				state.scenarios.length < MAX_SCENARIOS && <CreateScenarioTool />}
 			{state.status !== "in_review" && state.scenarios.length > 0 && (
@@ -445,9 +444,8 @@ function useMcpRuntimeReady(): boolean {
 	return ready;
 }
 
-export function AuthenticatedWebMcpBootstrap() {
-	const { isPending, data } = authClient.useSession();
+export function PublicWebMcpBootstrap() {
 	const ready = useMcpRuntimeReady();
-	if (!ready || isPending || !data) return null;
-	return <AuthenticatedTools />;
+	if (!ready) return null;
+	return <SandboxTools />;
 }

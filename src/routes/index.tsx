@@ -1,7 +1,6 @@
 import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { HeroSceneFallback } from "../components/landing/hero-scene-fallback";
-import { authClient } from "../lib/auth-client";
 
 const HeroScene = lazy(() =>
 	import("../components/landing/hero-scene").then(({ HeroScene: Scene }) => ({
@@ -14,7 +13,6 @@ export const Route = createFileRoute("/")({
 });
 
 function LandingPage() {
-	const { data: session, isPending } = authClient.useSession();
 	return (
 		<main className="landing-page bg-canvas text-fg">
 			<section className="landing-hero page-wrap grid grid-cols-1 items-start gap-6 px-4 py-5 md:px-6 md:py-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-stretch lg:gap-8 lg:px-8 lg:py-6">
@@ -29,29 +27,12 @@ function LandingPage() {
 						Inspect a synthetic factory, test deterministic changes, and keep
 						human approval in the loop.
 					</p>
-					{isPending ? (
-						<button
-							className="mt-5 inline-flex min-h-11 items-center justify-center rounded border border-line bg-surface-raised px-5 py-3 text-sm font-semibold text-fg-muted outline-hidden disabled:cursor-wait disabled:opacity-70"
-							disabled
-							type="button"
-						>
-							Checking session
-						</button>
-					) : session ? (
-						<Link
-							className="mt-5 inline-flex min-h-11 items-center justify-center rounded border border-accent bg-accent px-5 py-3 text-sm font-semibold text-accent-fg outline-hidden transition-[background-color,border-color,transform] duration-150 hover:bg-accent/90 focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px"
-							to="/workspace"
-						>
-							Open workspace
-						</Link>
-					) : (
-						<a
-							className="mt-5 inline-flex min-h-11 items-center justify-center rounded border border-accent bg-accent px-5 py-3 text-sm font-semibold text-accent-fg outline-hidden transition-[background-color,border-color,transform] duration-150 hover:bg-accent/90 focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px"
-							href="/sign-in"
-						>
-							Sign in
-						</a>
-					)}
+					<Link
+						className="mt-5 inline-flex min-h-11 items-center justify-center rounded border border-accent bg-accent px-5 py-3 text-sm font-semibold text-accent-fg outline-hidden transition-[background-color,border-color,transform] duration-150 hover:bg-accent/90 focus-visible:ring-2 focus-visible:ring-accent active:translate-y-px"
+						to="/workspace"
+					>
+						Open workspace
+					</Link>
 				</div>
 
 				<div

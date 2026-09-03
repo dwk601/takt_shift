@@ -452,13 +452,13 @@ test("contract: list_factory reads the per-user catalog, never a committed revis
 	);
 });
 
-test("contract: every tool is registered behind the authenticated bootstrap", () => {
+test("contract: every tool is registered behind the public bootstrap", () => {
 	const source = read(join(srcRoot, "webmcp/tools.tsx"));
-	for (const removed of [/AlwaysTools/, /(?<![A-Za-z])WebMcpBootstrap/]) {
+	for (const removed of [/AlwaysTools/, /(?<![A-Za-z])WebMcpBootstrap(?!strap)/]) {
 		assert.equal(
 			removed.test(source),
 			false,
-			`the signed-out tool set is gone; found ${removed.source}`,
+			`an unauthenticated or bootstrap alias surfaced; found ${removed.source}`,
 		);
 	}
 	const exported = [...source.matchAll(/export function (\w+)/g)].map(
@@ -466,30 +466,31 @@ test("contract: every tool is registered behind the authenticated bootstrap", ()
 	);
 	assert.deepEqual(
 		exported,
-		["AuthenticatedWebMcpBootstrap"],
-		`webmcp must export only the authenticated bootstrap, got ${exported.join(", ")}`,
+		["PublicWebMcpBootstrap"],
+		`webmcp must export only the public bootstrap, got ${exported.join(", ")}`,
 	);
 
 	const bootstrap = source.slice(
-		source.indexOf("export function AuthenticatedWebMcpBootstrap"),
+		source.indexOf("export function PublicWebMcpBootstrap"),
 	);
 	assert.ok(
-		/authClient\.useSession\(\)/.test(bootstrap),
-		"the bootstrap gates registration on the Better Auth session",
+		/if\s*\(!ready\)\s*return null;/.test(bootstrap),
+		"no tool is registered until the runtime is ready; no session is required",
 	);
-	assert.ok(
-		/if\s*\(!ready \|\| isPending \|\| !data\) return null;/.test(bootstrap),
-		"no tool is registered until the runtime is ready and a session exists",
+	assert.equal(
+		/authClient|useSession/.test(source),
+		false,
+		"webmcp must not gate tool registration on a client session; judging runs signed-out",
 	);
 
-	// list_factory is now one of the authenticated read tools.
+	// list_factory is one of the public read tools.
 	const readTools = source.slice(
-		source.indexOf("function AuthenticatedReadTools"),
+		source.indexOf("function SandboxReadTools"),
 		source.indexOf("function CreateScenarioTool"),
 	);
 	assert.ok(
 		readTools.includes('name: "list_factory"'),
-		"list_factory belongs to the authenticated read tools",
+		"list_factory belongs to the public read tools",
 	);
 });
 
@@ -547,10 +548,10 @@ test("contract: every writable route mounts webmcp inside ClientOnly and a Scena
 		);
 		const providerIndex = source.indexOf("<ScenarioProvider");
 		const clientOnlyIndex = source.indexOf("<ClientOnly");
-		const bootstrapIndex = source.indexOf("<AuthenticatedWebMcpBootstrap");
+		const bootstrapIndex = source.indexOf("<PublicWebMcpBootstrap");
 		assert.ok(
 			clientOnlyIndex >= 0 && bootstrapIndex > clientOnlyIndex,
-			`src/${route} must order <AuthenticatedWebMcpBootstrap> after <ClientOnly>`,
+			`src/${route} must order <PublicWebMcpBootstrap> after <ClientOnly>`,
 		);
 		assert.ok(
 			providerIndex >= 0 && providerIndex < clientOnlyIndex,
@@ -569,6 +570,7 @@ test("contract: the public landing neither loads nor mutates sandbox state", () 
 			"useScenarioStore",
 			"dispatchCommand",
 			"AuthenticatedWebMcpBootstrap",
+			"PublicWebMcpBootstrap",
 		]) {
 			assert.equal(
 				source.includes(forbidden),
@@ -767,7 +769,7 @@ test("contract: createServerFn appears only under src/server", () => {
 	assert.deepEqual(found, [], `server function outside src/server at ${found.join(", ")}`);
 });
 
-test("contract: every server function authenticates before it touches the store", () => {
+test("contract: every server function resolves the user before it touches the store", () => {
 	const serverFiles = sourceFiles("server");
 	const withServerFn = serverFiles.filter((file) =>
 		read(file).includes("createServerFn"),
@@ -819,6 +821,21 @@ test("contract: the session helper is the only place a user id is derived", () =
 		/auth\.api\.getSession\(/.test(session),
 		"the helper reads the user id from the Better Auth session",
 	);
+	// Public judging access: a visitor without a session shares the stable
+	// public-demo sandbox instead of being redirected or rejected.
+	assert.ok(
+		/export\s+const\s+PUBLIC_DEMO_USER_ID\s*=\s*"public-demo"/.test(session),
+		'the stable shared judging user id is exported as PUBLIC_DEMO_USER_ID = "public-demo"',
+	);
+	assert.ok(
+		/session\?\.user\.id\s*\?\?\s*PUBLIC_DEMO_USER_ID/.test(session),
+		"a missing session falls back to the shared public demo user, never a client value",
+	);
+	assert.equal(
+		/Promise<string\s*\|\s*undefined>/.test(session),
+		false,
+		"getSessionUserId always yields a usable user id; there is no signed-out branch",
+	);
 	const others = sourceFiles("server").filter(
 		(file) => !file.endsWith("session.ts"),
 	);
@@ -827,6 +844,15 @@ test("contract: the session helper is the only place a user id is derived", () =
 		found,
 		[],
 		`session lookup outside src/server/session.ts at ${found.join(", ")}`,
+	);
+	const fallbackUses = sites(
+		sourceFiles("server").filter((file) => !file.endsWith("session.ts")),
+		/PUBLIC_DEMO_USER_ID/,
+	);
+	assert.deepEqual(
+		fallbackUses,
+		[],
+		`the demo-user fallback must live only in the session helper, found ${fallbackUses.join(", ")}`,
 	);
 });
 

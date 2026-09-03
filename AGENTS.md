@@ -2,13 +2,15 @@
 
 A TanStack Start + React **WebMCP production-scheduling sandbox**, using Better Auth (local email + password), deployed as a long-lived Node process with a SQLite (Drizzle) store.
 
-A signed-in human (and a browser agent, through the same UI) can inspect a synthetic factory, create an isolated schedule scenario, optimize it, compare it against the committed baseline, and request human approval. The committed baseline and current scenario persist **per authenticated user**.
+**Public judging access:** anyone can open `/` or `/workspace` with no credentials and fully use the sandbox. Server functions resolve the user through `getSessionUserId()`; a visitor without a Better Auth session shares the stable `public-demo` sandbox row. `/sign-in` remains as an optional route but is never required, and no chrome suggests signing in.
 
-**It is not** an MES/ERP. No multi-plant, no shared plant-of-record, no roles beyond signed-in vs signed-out, and no code path that commits a schedule without a human click. If a task seems to need one of those, stop and ask.
+A signed-in human (and a browser agent, through the same UI) can inspect a synthetic factory, create an isolated schedule scenario, optimize it, compare it against the committed baseline, and request human approval. The committed baseline and current scenario persist **per session user id** (real users get their own row; anonymous judges share the demo row).
+
+**It is not** an MES/ERP. No multi-plant, no shared plant-of-record, no roles, and no code path that commits a schedule without a human click. If a task seems to need one of those, stop and ask.
 
 ## Repo state
 
-The scheduling sandbox (domain, reducer, WebMCP, UI, `verify/`) and its Better Auth + Drizzle/SQLite persistence are implemented. `/` is the public landing; the sandbox is `/workspace`. Server/SQLite is the source of truth; the client store is only a cache of the last server snapshot. Auth and persistence restore is done. Clerk is gone and must not be reintroduced.
+The scheduling sandbox (domain, reducer, WebMCP, UI, `verify/`) and its Better Auth + Drizzle/SQLite persistence are implemented. `/` is the public landing; the sandbox is `/workspace`. Server/SQLite is the source of truth; the client store is only a cache of the last server snapshot. Public judging access and persistence restore are done. Clerk is gone and must not be reintroduced.
 
 ## Invariants
 
@@ -22,7 +24,7 @@ These hold everywhere; the skills explain how to satisfy them, not whether to.
 - **Reset restores the exact original fixture**, not a re-derived approximation, then persists that restoration.
 - **The domain layer is pure TypeScript** — no React, router, network, Node, better-auth, or Drizzle imports.
 - **Server is the source of truth.** One sandbox row per session user id. The client store is a cache of the last server snapshot.
-- **Auth is the security boundary.** Server functions call `getSessionUserId()`; `authClient.useSession()` is presentation only. Commands never carry a `userId`.
+- **Session resolution is the identity boundary.** Server functions call `getSessionUserId()` first; it returns the session user id, or the shared `public-demo` id when no session exists. Never take a `userId` from the client, and never gate `/workspace` on a session.
 - **Long-lived Node + a SQLite file on a host volume.** Host is Coolify on Ubuntu: one app container, persistent directory mount, instances = 1. Dockerize the app, not the database — no Coolify Database resource, no PocketBase, no second container. The `.db` file is not baked into the image. `better-sqlite3` is not for edge/serverless. Do not retarget Cloudflare, Vercel serverless, Turso, or D1 unless asked.
 
 ## Gates

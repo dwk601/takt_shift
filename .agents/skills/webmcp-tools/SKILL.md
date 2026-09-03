@@ -5,9 +5,9 @@ description: Covers takt_shift's WebMCP surface — the tools a browser agent ca
 
 # WebMCP tools
 
-Tools are a thin adapter: parse input → dispatch an existing command or call a pure read function → return a serializable result. No tool contains domain logic, SQL, or a session lookup of its own — mutating tools go through the same server-backed `dispatchCommand` as the UI, which already authenticates.
+Tools are a thin adapter: parse input → dispatch an existing command or call a pure read function → return a serializable result. No tool contains domain logic, SQL, or a session lookup of its own — mutating tools go through the same server-backed `dispatchCommand` as the UI, which already resolves the user (session, or the shared public-demo sandbox).
 
-The agent runs in the signed-in user's browser and inherits that Better Auth session. Session ≠ permission to commit.
+The agent runs in the visitor's browser. With no Better Auth session it acts on the shared public-demo sandbox; with a session it acts on that user's sandbox. Session ≠ permission to commit.
 
 ## Boundaries
 
@@ -15,13 +15,13 @@ The agent runs in the signed-in user's browser and inherits that Better Auth ses
 - **No catch-all `dispatch(command)` tool.** An agent-supplied `type` would let it send `approve_and_commit`. Each mutating tool constructs one specific command.
 - Every mutating tool goes through `dispatchCommand`. If a tool needs behavior that no command provides, add the command first.
 - Read tools return the same values the UI shows — inspect the factory, the scenario, KPIs, the diff. They must not compute their own numbers, and they must not read another user's row.
-- Rejections are **returned as structured results**, not thrown. An agent that receives a violation code can correct itself; an opaque error ends the session. Signed-out / failed session lookup is a rejection, not a throw.
+- Rejections are **returned as structured results**, not thrown. An agent that receives a violation code can correct itself; an opaque error ends the session. There is no "unauthenticated" rejection: the server always resolves a user.
 - **Reset is not a tool.** It is a human control.
 
 ## Registration lifecycle
 
 - Registration runs **only after client hydration** — never during render, module init, or SSR. The route mounts this tree inside `<ClientOnly>`. `@mcp-b/global` is imported dynamically inside an effect, never statically.
-- **The registered tool set depends on scenario status and auth.** Tools that are illegal in the current status are unregistered, not left registered and failing. Signed-out: do not register the authenticated read or mutating tools, including `list_factory`. The reducer still rejects illegal commands (defense in depth) — but the agent should not see a tool it cannot use.
+- **The registered tool set depends on scenario status, not on a session.** Tools that are illegal in the current status are unregistered, not left registered and failing. There is no signed-out tool set: the public bootstrap registers the same tools for every visitor, because the workspace is public. The reducer still rejects illegal commands (defense in depth).
 - Registration is effectful and must clean up: unregister on unmount and before re-registering, or React StrictMode double-invocation leaves stale duplicates.
 - Tool names are a public contract for the agent. Renaming one is a breaking change: update every registration site in the same edit and don't leave an alias behind.
 
@@ -38,4 +38,4 @@ Do not add `approve`, `commit`, `confirm`, or `reset` as a tool name.
 - Payloads must be JSON-serializable both ways; never hand back a class instance, `Map`, or `Date` object.
 - Parse failures use `INVALID_INPUT`. Do not fabricate `ILLEGAL_IN_STATUS` in the tool layer — that code is the reducer's.
 
-verify: `npx tsx verify/contract.verify.ts`, `npx tsc --noEmit`, `npm run check`, then manually in `npm run dev`: hydrate signed-in, confirm the tool list matches the current scenario status, change status, confirm it updates without duplicates. Signed-out: mutating tools absent.
+verify: `npx tsx verify/contract.verify.ts`, `npx tsc --noEmit`, and `npm run check`, then manually in `npm run dev`: hydrate signed-out, confirm the tool list matches the current scenario status, change status, confirm it updates without duplicates.

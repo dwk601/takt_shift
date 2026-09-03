@@ -56,30 +56,6 @@ function openTags(source: string, name: string): string[] {
 	}
 }
 
-/** The balanced `{ ... }` span whose opening brace sits at `open`. */
-function braceSpan(source: string, open: number): string {
-	assert.ok(
-		open >= 0 && source[open] === "{",
-		"expected a { at the requested offset",
-	);
-	let depth = 0;
-	let quote: string | null = null;
-	for (let index = open; index < source.length; index += 1) {
-		const char = source[index];
-		if (quote) {
-			if (char === quote) quote = null;
-			continue;
-		}
-		if (char === '"' || char === "'" || char === "`") quote = char;
-		else if (char === "{") depth += 1;
-		else if (char === "}") {
-			depth -= 1;
-			if (depth === 0) return source.slice(open, index + 1);
-		}
-	}
-	throw new Error("unterminated { } span");
-}
-
 /** The one opening tag of `<name ...>` whose attributes mention `marker`. */
 function taggedWith(source: string, name: string, marker: string): string {
 	const matches = openTags(source, name).filter((tag) => tag.includes(marker));
@@ -249,19 +225,21 @@ test("routes: the landing route at / is public", () => {
 	);
 });
 
-test("routes: the landing uses the session for presentation only", () => {
+test("routes: the landing offers the workspace to everyone", () => {
 	const source = read("src/routes/index.tsx");
-	assert.ok(
-		/authClient\.useSession\(\)/.test(source),
-		"the landing picks its call to action from authClient.useSession()",
+	assert.equal(
+		/authClient|useSession/.test(source),
+		false,
+		"the landing must not read a session; the workspace is public",
 	);
 	assert.ok(
 		/to="\/workspace"/.test(source),
-		"a signed-in visitor is sent to /workspace",
+		"the call to action links into /workspace",
 	);
-	assert.ok(
-		/"\/sign-in"/.test(source),
-		"a signed-out visitor is sent to /sign-in",
+	assert.equal(
+		/"\/sign-in"|href="\/sign-in"/.test(source),
+		false,
+		"the landing must not offer sign-in; no credentials are required",
 	);
 	assert.equal(
 		/createServerFn|server\/sandbox/.test(source),
@@ -270,46 +248,29 @@ test("routes: the landing uses the session for presentation only", () => {
 	);
 });
 
-test("routes: the landing CTA waits for the session instead of guessing", () => {
+test("routes: the landing renders one unconditional call to action", () => {
 	const source = read("src/routes/index.tsx");
-	assert.ok(
-		/const\s*\{[^}]*\bisPending\b[^}]*\}\s*=\s*authClient\.useSession\(\)/.test(
-			source,
-		),
-		"the landing reads isPending from the session, so it never guesses a destination",
+	assert.equal(
+		/isPending|Checking session/.test(source),
+		false,
+		"there is no session to wait for, so there must be no pending arm",
 	);
-	const pendingStart = source.indexOf("{isPending ? (");
-	assert.ok(
-		pendingStart >= 0,
-		"the pending state is the first arm of the call to action",
-	);
-	const pending = source.slice(
-		pendingStart,
-		source.indexOf(") : session ? (", pendingStart),
-	);
-	assert.ok(
-		/\bdisabled\b/.test(pending),
-		`the pending control must be disabled, got: ${pending.trim()}`,
+	const ctas = openTags(source, "Link").filter((tag) =>
+		tag.includes('to="/workspace"'),
 	);
 	assert.equal(
-		/\bto=|\bhref=/.test(pending),
-		false,
-		`an unresolved session must not offer a destination yet, got: ${pending.trim()}`,
-	);
-	// The resolved arms are still the only navigation, and still presentation.
-	const resolved = source.slice(source.indexOf(") : session ? (", pendingStart));
-	assert.ok(
-		/to="\/workspace"/.test(resolved),
-		"a resolved signed-in session offers /workspace",
+		ctas.length,
+		1,
+		`exactly one Open workspace call to action, found ${ctas.length}`,
 	);
 	assert.ok(
-		/href="\/sign-in"/.test(resolved),
-		"a resolved signed-out session offers /sign-in",
+		(source.match(/Open workspace/g) ?? []).length === 1,
+		'"Open workspace" is the copy of the one call to action',
 	);
 	assert.equal(
 		/redirect\(|navigate\(/.test(source),
 		false,
-		"the landing renders a choice; it must not redirect off a client session",
+		"the landing renders a link; it must not redirect",
 	);
 });
 
@@ -525,86 +486,39 @@ test("landing: the hero stage publishes its status so the reveal has a target", 
 	);
 });
 
-test("landing: the three call-to-action arms keep their element, copy and target", () => {
+test("landing: the call to action keeps its element, copy and target", () => {
 	const source = read("src/routes/index.tsx");
-	const region = braceSpan(source, source.search(/\{\s*isPending\s*\?/));
-	const toSignedIn = /\)\s*:\s*session\s*\?\s*\(/.exec(region);
-	assert.ok(
-		toSignedIn,
-		"the call to action must branch pending -> signed in -> signed out",
-	);
-	const afterSignedIn = toSignedIn.index + toSignedIn[0].length;
-	const toSignedOut = /\)\s*:\s*\(/.exec(region.slice(afterSignedIn));
-	assert.ok(toSignedOut, "the signed-out arm must be the final branch");
-	const arms: [string, string][] = [
-		["pending", region.slice(0, toSignedIn.index)],
-		[
-			"signed in",
-			region.slice(afterSignedIn, afterSignedIn + toSignedOut.index),
-		],
-		[
-			"signed out",
-			region.slice(afterSignedIn + toSignedOut.index + toSignedOut[0].length),
-		],
-	];
-	const [pending, signedIn, signedOut] = arms.map(([, arm]) => arm);
+	const cta = taggedWith(source, "Link", 'to="/workspace"');
+	// The accessible copy lives in the element body, not the opening tag.
+	const elementStart = source.indexOf(cta);
+	const element = source.slice(elementStart, source.indexOf("</Link>", elementStart));
 
 	assert.ok(
-		/<button\b/.test(pending) && /type="button"/.test(pending),
-		`an unresolved session renders a button, never a link: ${pending.trim()}`,
-	);
-	assert.ok(
-		/\bdisabled\b/.test(pending) && pending.includes("Checking session"),
-		`the pending control must stay disabled and read "Checking session": ${pending.trim()}`,
-	);
-
-	assert.ok(
-		/<Link\b/.test(signedIn),
-		`a signed-in visitor gets a router Link, not a document navigation: ${signedIn.trim()}`,
-	);
-	assert.ok(
-		/to="\/workspace"/.test(signedIn) && signedIn.includes("Open workspace"),
-		`the signed-in arm must read "Open workspace" and point at /workspace: ${signedIn.trim()}`,
+		element.includes("Open workspace"),
+		`the CTA must read "Open workspace": ${cta.trim()}`,
 	);
 	assert.equal(
-		/\bhref=/.test(signedIn),
+		/\bhref=/.test(cta),
 		false,
 		"the in-app destination must not fall back to a raw href",
 	);
 
-	assert.ok(
-		/<a\b/.test(signedOut),
-		`/sign-in is outside the typed route tree, so the signed-out arm is a plain anchor: ${signedOut.trim()}`,
-	);
-	assert.ok(
-		/href="\/sign-in"/.test(signedOut) && />\s*Sign in\s*</.test(signedOut),
-		`the signed-out arm must read "Sign in" and point at /sign-in: ${signedOut.trim()}`,
-	);
-	assert.equal(
-		/\bto=/.test(signedOut),
-		false,
-		"the signed-out arm must not also declare a router destination",
-	);
-
-	// Tightening the vertical rhythm must not shrink the hit target or restyle
-	// one arm out of step with the other two.
-	for (const [name, arm] of arms) {
-		const list = arm.match(/className="([^"]*)"/);
-		assert.ok(list, `the ${name} control must carry a className`);
-		for (const utility of ["min-h-11", "inline-flex", "rounded"]) {
-			assert.ok(
-				new RegExp(`(?:^|\\s)${utility}(?:\\s|$)`).test(list[1]),
-				`the ${name} control must keep ${utility}: "${list[1]}"`,
-			);
-		}
+	// Tightening the vertical rhythm must not shrink the hit target.
+	const list = cta.match(/className="([^"]*)"/);
+	assert.ok(list, `the CTA must carry a className`);
+	for (const utility of ["min-h-11", "inline-flex", "rounded"]) {
+		assert.ok(
+			new RegExp(`(?:^|\\s)${utility}(?:\\s|$)`).test(list[1]),
+			`the CTA must keep ${utility}: "${list[1]}"`,
+		);
 	}
 
-	// One arm renders at a time, so each string may exist only once.
-	for (const copy of ["Checking session", "Open workspace", "Sign in"]) {
+	// No credential chrome may return to the landing.
+	for (const banned of ["Sign in", "Sign out", "Checking session"]) {
 		assert.equal(
-			(source.match(new RegExp(copy, "g")) ?? []).length,
-			1,
-			`"${copy}" is the copy for exactly one call-to-action arm`,
+			source.includes(banned),
+			false,
+			`"${banned}" implies login is required; the workspace is public`,
 		);
 	}
 });
@@ -636,14 +550,15 @@ test("routes: the workspace pages never branch on a client session", () => {
 			`${file} must not read a client session; the loader is the boundary`,
 		);
 	}
-	// The exclusions are deliberate, and only these three.
+	// The exclusions are deliberate, and only these two.
 	assert.ok(
 		/authClient/.test(read("src/routes/sign-in.$.tsx")),
-		"sign-in.$.tsx is exempt because the sign-in form is the auth surface",
+		"sign-in.$.tsx is exempt because the optional sign-in form is the auth surface",
 	);
-	assert.ok(
+	assert.equal(
 		/authClient/.test(read("src/routes/index.tsx")),
-		"index.tsx is exempt because the public landing has no loader to gate on",
+		false,
+		"the public landing no longer reads a session at all; the workspace is public",
 	);
 	assert.ok(
 		existsSync(join(repoRoot, "src/routes/api/auth/$.ts")),

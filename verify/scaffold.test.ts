@@ -206,7 +206,7 @@ test("restore: no auth secret or VITE_-prefixed auth variable reaches client mod
 	);
 });
 
-test("restore: the browser talks to Better Auth through the auth client only", () => {
+test("restore: the auth client stays wired only for the optional sign-in route", () => {
 	const client = read("src/lib/auth-client.ts");
 	assert.match(client, /createAuthClient\(/);
 	assert.equal(
@@ -214,13 +214,25 @@ test("restore: the browser talks to Better Auth through the auth client only", (
 		false,
 		"the browser client must not import the server instance or its secret",
 	);
-	const header = read("src/integrations/auth/header-user.tsx");
-	assert.match(header, /authClient/);
-	assert.match(header, /useSession\(/, "the header derives state from a session");
-	assert.match(header, /signOut\(/, "a signed-in user can sign out");
-	assert.ok(
+	// Public judging access: the workspace needs no credentials, so the auth
+	// client survives only where the optional sign-in form still uses it.
+	const users = sourceFiles().filter((file) =>
+		/authClient/.test(readFileSync(file, "utf8")),
+	);
+	assert.deepEqual(
+		users.map((file) => relative(repoRoot, file)).sort(),
+		["src/lib/auth-client.ts", "src/routes/sign-in.$.tsx"],
+		`the auth client must be referenced only by itself and the sign-in route, found ${users.map((file) => relative(repoRoot, file)).join(", ")}`,
+	);
+	assert.equal(
+		existsSync(join(repoRoot, "src/integrations/auth/header-user.tsx")),
+		false,
+		"the sign-in/sign-out header chrome must stay gone; it implied login was required",
+	);
+	assert.equal(
 		read("src/routes/__root.tsx").includes("HeaderUser"),
-		"the document shell mounts the auth header",
+		false,
+		"the document shell must not mount auth chrome",
 	);
 	const envExample = read(".env.example");
 	for (const key of [

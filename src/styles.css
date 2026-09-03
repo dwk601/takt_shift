@@ -166,8 +166,7 @@ body {
 	background-color: var(--surface-raised);
 }
 
-.app-nav,
-.session-chrome {
+.app-nav {
 	color: var(--fg);
 }
 

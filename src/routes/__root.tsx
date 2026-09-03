@@ -10,7 +10,6 @@ import { createContext, useContext, useState } from "react";
 import { AppNav } from "../components/app-nav";
 import { AppStatus } from "../components/app-status";
 import { ThemeToggle } from "../components/theme-toggle";
-import HeaderUser from "../integrations/auth/header-user";
 import { THEME_INIT_SCRIPT } from "../lib/theme";
 import appCss from "../styles.css?url";
 
@@ -114,7 +113,6 @@ function RootDocument({ children }: { children: ReactNode }) {
 						)}
 						<div className="flex items-center gap-3">
 							{!isWorkspaceRoute && <ThemeToggle />}
-							<HeaderUser />
 						</div>
 					</header>
 					{children}

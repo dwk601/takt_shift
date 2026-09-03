@@ -514,79 +514,46 @@ test("scenario-list: create is the one accent-filled action on the page", () => 
 	);
 });
 
-// --- the unauthenticated dispatch path ------------------------------------
+// --- the public dispatch path ----------------------------------------------
 //
-// A dispatch can fail before the reducer ever runs: the session may have
-// expired. That result carries no `rejections`, so a page that only reads
-// rejections silently drops the failure and looks like it worked.
+// Public judging access: the server always resolves a user (a session or the
+// shared public-demo sandbox), so there is no unauthenticated result. Every
+// failed dispatch is a reducer rejection and carries `rejections`.
 
-/** The session-expiry notice the workspace already shows. */
-const AUTH_BANNER_COPY =
-	"Your session expired. Sign in to save further changes.";
-
-test("scenario-list: an unauthenticated dispatch raises the sign-in banner", () => {
-	assert.ok(
-		/const \[authRequired, setAuthRequired\] = useState\(false\);/.test(
-			scenarioList,
-		),
-		"scenario-list.tsx must track the unauthenticated case in state",
+test("scenario-list: every dispatch failure is a reducer rejection", () => {
+	assert.equal(
+		/unauthenticated/.test(scenarioList),
+		false,
+		"the client must not know an unauthenticated reason; the server always resolves a user",
 	);
 	const record = functionBody(scenarioList, "recordResult");
 	assert.ok(
-		/if\s*\(\s*!result\.ok\s*\)/.test(record),
-		`the result handler must branch on a failed dispatch, got: ${record}`,
+		/setLastRejections\(result\.rejections\)/.test(record),
+		`every result carries rejections, so recordResult reads them directly: ${record}`,
 	);
-	assert.ok(
-		/result\.reason\s*===\s*"unauthenticated"[\s\S]{0,60}setAuthRequired\(true\)/.test(
-			record,
-		),
-		`an unauthenticated result must raise the banner, got: ${record}`,
-	);
-	assert.ok(
-		/setAuthRequired\(false\)/.test(record),
-		"a later successful dispatch must clear the banner",
-	);
-	const raise = record.indexOf("setAuthRequired(true)");
-	const clear = record.indexOf("setAuthRequired(false)");
-	assert.ok(
-		raise >= 0 && clear > raise && /return;/.test(record.slice(raise, clear)),
-		`the failed branch must return before clearing the banner, got: ${record}`,
-	);
-	assert.ok(
-		/"rejections" in result/.test(record),
-		"rejections are only read when the result actually carries them",
+	assert.equal(
+		/authRequired|session expired/i.test(scenarioList),
+		false,
+		"the session-expiry banner is gone; no credentials are needed",
 	);
 });
 
-test("scenario-list: the sign-in banner matches the workspace banner", () => {
+test("workspace pages keep no sign-in chrome or session-expiry banner", () => {
 	for (const [name, source] of [
 		["scenario-list.tsx", scenarioList],
 		["sandbox-page.tsx", sandboxPage],
 	] as [string, string][]) {
-		const start = source.indexOf("{authRequired && (");
-		assert.ok(start > 0, `${name} renders a banner guarded by authRequired`);
-		const banner = source.slice(start, source.indexOf("</div>", start));
-		assert.ok(
-			banner.includes(AUTH_BANNER_COPY),
-			`${name}: the banner copy must be "${AUTH_BANNER_COPY}"`,
-		);
-		assert.ok(
-			/role="alert"/.test(banner),
-			`${name}: the banner must be an alert`,
-		);
-		assert.ok(
-			/aria-live="assertive"/.test(banner),
-			`${name}: the banner must announce assertively`,
-		);
-		assert.ok(
-			/href="\/sign-in"/.test(banner),
-			`${name}: the banner must offer a way back to sign-in`,
-		);
-		assert.ok(
-			/\bSign in\b/.test(banner),
-			`${name}: the sign-in link is labelled "Sign in"`,
+		assert.equal(
+			/authRequired|session expired|\/sign-in|\bSign in\b/i.test(source),
+			false,
+			`${name} must not imply that signing in is required`,
 		);
 	}
+	assert.equal(
+		/authRequired/.test(sandboxPage),
+		false,
+		"sandbox-page.tsx must not track an unauthenticated case in state",
+	);
 });
 
 test("scenario-list: no dispatch result is dropped, and none acts on a failure", () => {
@@ -1081,7 +1048,7 @@ test("focus: while a review is open only the dialog is reachable", () => {
 	for (const attribute of ["inert", "aria-hidden"]) {
 		assert.ok(
 			new RegExp(`${attribute}=\\{inReview\\}`).test(headerTag),
-			`the root header must carry ${attribute}={inReview}; sign-out must not be tabbable behind the dialog`,
+			`the root header must carry ${attribute}={inReview}; nothing behind the dialog may be tabbable`,
 		);
 	}
 	assert.equal(

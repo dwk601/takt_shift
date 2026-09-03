@@ -280,9 +280,10 @@ test("status copy: the in-review banner and its workspace link survive", () => {
 		flat.includes("Open workspace"),
 		"the banner keeps its link into the workspace",
 	);
-	assert.ok(
+	assert.equal(
 		flat.includes("Your session expired. Sign in to save further changes."),
-		"the session-expiry banner copy must survive",
+		false,
+		"the session-expiry banner is gone; judging needs no credentials",
 	);
 });
 

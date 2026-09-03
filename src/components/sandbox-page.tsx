@@ -34,7 +34,6 @@ export function SandboxPage() {
 		improved: boolean;
 		boundExhausted: boolean;
 	} | null>(null);
-	const [authRequired, setAuthRequired] = useState(false);
 	const scenario = activeScenario(state);
 	const currentSchedule = scenario?.schedule ?? state.committed.schedule;
 
@@ -77,14 +76,11 @@ export function SandboxPage() {
 	}, [state.status]);
 
 	function handleCommandResult(result: ScenarioDispatchResult) {
-		const rejections = "rejections" in result ? result.rejections : [];
-		setLastRejections(rejections);
+		setLastRejections(result.rejections);
 		if (!result.ok) {
 			setLastOptimization(null);
-			if (result.reason === "unauthenticated") setAuthRequired(true);
 			return;
 		}
-		setAuthRequired(false);
 		setLastOptimization(
 			result.improved === undefined
 				? null
@@ -112,21 +108,6 @@ export function SandboxPage() {
 				}}
 				inert={state.status === "in_review"}
 			>
-				{authRequired && (
-					<div
-						aria-live="assertive"
-						className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-fg"
-						role="alert"
-					>
-						<span>Your session expired. Sign in to save further changes.</span>
-						<a
-							className="rounded border border-line bg-surface px-3 py-2 font-semibold text-fg hover:bg-surface-raised focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
-							href="/sign-in"
-						>
-							Sign in
-						</a>
-					</div>
-				)}
 				<header className="flex flex-wrap items-end justify-between gap-8 border-b border-line pb-8">
 					<div>
 						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">

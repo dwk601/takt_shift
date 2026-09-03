@@ -5,12 +5,12 @@ description: Covers takt_shift's public landing page, client-only WebGPU hero, /
 
 # Public landing and workspace shell
 
-The public product entry point is `/`. The authenticated scheduling sandbox lives at `/workspace` and its child routes. Keep this split explicit in route files and links.
+The public product entry point is `/`. The scheduling sandbox lives at `/workspace` and its child routes, and is open to everyone without credentials. Keep this split explicit in route files and links.
 
 ## Public landing
 
-- `src/routes/index.tsx` is public and has no loader, `loadSandbox()`, or `getSessionUserId()`.
-- Use `authClient.useSession()` only to choose presentation: signed-out users go to `/sign-in`, signed-in users go to `/workspace`.
+- `src/routes/index.tsx` is public and has no loader, `loadSandbox()`, `getSessionUserId()`, or session reads of any kind.
+- The one call to action is an "Open workspace" router Link to `/workspace` for everyone — no "Sign in", no "Checking session", no signed-out arm. The workspace needs no credentials.
 - Keep the hero in the first viewport. Use the existing Geist faces and semantic CSS tokens from `src/styles.css`.
 - The landing is a focused product entry point, not a second product dashboard or a collection of marketing sections.
 
@@ -24,11 +24,11 @@ The public product entry point is `/`. The authenticated scheduling sandbox live
 
 ## Chrome and route boundaries
 
-- `/` and `/sign-in` use minimal chrome: brand link and shared presentation controls only. Do not render the full workspace navigation or duplicate a signed-out Sign in action in the header.
-- `/workspace/*` uses the full `AppNav` and signed-in session controls. Workspace navigation links must stay under `/workspace`.
+- `/` and `/sign-in` use minimal chrome: brand link and shared presentation controls only. Do not render the full workspace navigation or any Sign in / Sign out control in the header — the workspace is public and sign-in is never required.
+- `/workspace/*` uses the full `AppNav`. Workspace navigation links must stay under `/workspace`.
 - Preserve `ReviewBoundaryContext`, the root header `inert` and `aria-hidden` behavior, and the human-only approval click boundary.
-- Register `AuthenticatedWebMcpBootstrap` only from hydrated, authenticated writable workspace routes. The landing and read-only revision pages must not bootstrap mutating tools.
+- Register `PublicWebMcpBootstrap` only from hydrated, writable workspace routes. The landing and read-only revision pages must not bootstrap mutating tools.
 
 ## Verification
 
-Regenerate routes after route moves with `npm run generate-routes`. Then run `npm run check` and `npx tsc --noEmit`. Inspect both light and dark token modes, anonymous and signed-in navigation, WebGPU fallback, and reduced motion before shipping.
+Regenerate routes after route moves with `npm run generate-routes`. Then run `npm run check` and `npx tsc --noEmit`. Inspect both light and dark token modes, anonymous navigation, WebGPU fallback, and reduced motion before shipping.
