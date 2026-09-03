@@ -2,9 +2,9 @@
 
 A TanStack Start + React **WebMCP production-scheduling sandbox**, using Better Auth (local email + password), deployed as a long-lived Node process with a SQLite (Drizzle) store.
 
-**Public judging access:** anyone can open `/` or `/workspace` with no credentials and fully use the sandbox. Server functions resolve the user through `getSessionUserId()`; a visitor without a Better Auth session shares the stable `public-demo` sandbox row. `/sign-in` remains as an optional route but is never required, and no chrome suggests signing in.
+**Public judging access:** anyone can open `/` or `/workspace` with no credentials and fully use the sandbox. Server functions resolve the user through `getSessionUserId()`; a visitor without a Better Auth session gets a per-visitor anonymous id minted server-side and carried by an httpOnly cookie, so a refresh keeps the same sandbox row and two concurrent judges never share one. `/sign-in` redirects into `/workspace` (Better Auth stays wired at `/api/auth/$`), and no chrome suggests signing in.
 
-A signed-in human (and a browser agent, through the same UI) can inspect a synthetic factory, create an isolated schedule scenario, optimize it, compare it against the committed baseline, and request human approval. The committed baseline and current scenario persist **per session user id** (real users get their own row; anonymous judges share the demo row).
+A signed-in human (and a browser agent, through the same UI) can inspect a synthetic factory, create an isolated schedule scenario, optimize it, compare it against the committed baseline, and request human approval. The committed baseline and current scenario persist **per session user id** (real users get their own row; each anonymous visitor gets their own cookie-backed row).
 
 **It is not** an MES/ERP. No multi-plant, no shared plant-of-record, no roles, and no code path that commits a schedule without a human click. If a task seems to need one of those, stop and ask.
 
@@ -24,7 +24,7 @@ These hold everywhere; the skills explain how to satisfy them, not whether to.
 - **Reset restores the exact original fixture**, not a re-derived approximation, then persists that restoration.
 - **The domain layer is pure TypeScript** — no React, router, network, Node, better-auth, or Drizzle imports.
 - **Server is the source of truth.** One sandbox row per session user id. The client store is a cache of the last server snapshot.
-- **Session resolution is the identity boundary.** Server functions call `getSessionUserId()` first; it returns the session user id, or the shared `public-demo` id when no session exists. Never take a `userId` from the client, and never gate `/workspace` on a session.
+- **Session resolution is the identity boundary.** Server functions call `getSessionUserId()` first; it returns the session user id, or a per-visitor anonymous id from a server-set httpOnly cookie when no session exists. Never take a `userId` from the client, and never gate `/workspace` on a session.
 - **Long-lived Node + a SQLite file on a host volume.** Host is Coolify on Ubuntu: one app container, persistent directory mount, instances = 1. Dockerize the app, not the database — no Coolify Database resource, no PocketBase, no second container. The `.db` file is not baked into the image. `better-sqlite3` is not for edge/serverless. Do not retarget Cloudflare, Vercel serverless, Turso, or D1 unless asked.
 
 ## Gates

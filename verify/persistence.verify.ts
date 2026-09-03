@@ -707,12 +707,12 @@ test("migration 0002: legacy rows are backfilled onto the new columns", () => {
 		const tags = journalEntries(migrationsFolder).map((entry) => entry.tag);
 		assert.equal(
 			tags.length,
-			4,
-			`expected 0000, 0001, 0002 and 0003, got ${tags.join(", ")}`,
+			5,
+			`expected 0000, 0001, 0002, 0003 and 0004, got ${tags.join(", ")}`,
 		);
 		assert.ok(
 			tags[3].startsWith("0003"),
-			`the newest migration must be 0003, got ${tags[3]}`,
+			`the fourth migration must be 0003, got ${tags[3]}`,
 		);
 
 		// 1. A database that stops at 0001: the pre-multi-scenario shape.
@@ -827,8 +827,8 @@ test("migration 0003: pre-existing rows are backfilled with the seed catalog", (
 		const tags = journalEntries(migrationsFolder).map((entry) => entry.tag);
 		assert.equal(
 			tags.length,
-			4,
-			`expected 0000, 0001, 0002 and 0003, got ${tags.join(", ")}`,
+			5,
+			`expected 0000, 0001, 0002, 0003 and 0004, got ${tags.join(", ")}`,
 		);
 		assert.ok(
 			tags[3].startsWith("0003"),

@@ -1,9 +1,10 @@
 /**
  * Source contracts for the credential-free Herdr judging path.
  *
- * These checks intentionally keep Better Auth available at /sign-in while
- * making / and /workspace usable without a session. Identity must still be
- * resolved on the server, and public WebMCP must stop at request_review.
+ * These checks keep Better Auth wired (/api/auth/$) while making / and
+ * /workspace usable without a session: identity is resolved on the server,
+ * anonymous judges get a per-visitor cookie sandbox, /sign-in redirects into
+ * the workspace, and public WebMCP must stop at request_review.
  *
  *   npx tsx verify/public-judging-access.verify.ts
  */
@@ -51,13 +52,8 @@ const workspaceChrome = [
 	...workspaceComponents,
 ];
 
-test("public access: the session helper always returns the stable demo id or a session id", () => {
+test("public access: the session helper serves a session id or a per-visitor anonymous id", () => {
 	const session = read("src/server/session.ts");
-	assert.match(
-		session,
-		/^export const PUBLIC_DEMO_USER_ID = "public-demo";$/m,
-		'PUBLIC_DEMO_USER_ID must be exported exactly as "public-demo"',
-	);
 	assert.match(
 		session,
 		/export async function getSessionUserId\(\): Promise<string>\s*\{/,
@@ -65,8 +61,38 @@ test("public access: the session helper always returns the stable demo id or a s
 	);
 	assert.match(
 		session,
-		/return session\?\.user\.id \?\? PUBLIC_DEMO_USER_ID;/,
-		"a missing Better Auth session must fall back to the public demo user",
+		/return session\?\.user\.id \?\? anonymousUserId\(\);/,
+		"a missing Better Auth session must fall back to the per-visitor anonymous id",
+	);
+	assert.match(
+		session,
+		/getCookie\([^)]*\)/,
+		"an existing anonymous cookie must be reused so a refresh keeps its sandbox",
+	);
+	assert.match(
+		session,
+		/crypto\.randomUUID\(\)/,
+		"the anonymous id must be minted server-side with crypto",
+	);
+	assert.match(
+		session,
+		/setCookie\(\s*\w+,\s*anonymousId,/,
+		"the anonymous id must be delivered by a server-set cookie",
+	);
+	assert.match(
+		session,
+		/httpOnly:\s*true/,
+		"the anonymous id cookie must be httpOnly",
+	);
+	assert.equal(
+		/PUBLIC_DEMO_USER_ID|["']public-demo["']/.test(session),
+		false,
+		"anonymous visitors must not share one constant sandbox row",
+	);
+	assert.match(
+		session,
+		/const ANONYMOUS_COOKIE = "takt_anon_id";/,
+		'the anonymous cookie is the round-trip contract and is named "takt_anon_id"',
 	);
 	assert.deepEqual(
 		matchingFiles(sourceFiles, /auth\.api\.getSession\(/),
@@ -75,8 +101,36 @@ test("public access: the session helper always returns the stable demo id or a s
 	);
 	assert.deepEqual(
 		matchingFiles(sourceFiles, /["']public-demo["']/),
+		[],
+		"a shared constant demo id must not exist anywhere in src",
+	);
+	assert.deepEqual(
+		matchingFiles(sourceFiles, /crypto\.randomUUID\(/),
 		["src/server/session.ts"],
-		"the public demo id must not be copied outside the session helper",
+		"only the server session helper may mint ids; the domain layer stays deterministic",
+	);
+});
+
+test("public access: /sign-in redirects into the workspace", () => {
+	const route = read("src/routes/sign-in.$.tsx");
+	assert.match(
+		route,
+		/createFileRoute\("\/sign-in\/\$"\)/,
+		"the splat route still owns /sign-in and its sub-paths",
+	);
+	assert.match(
+		route,
+		/beforeLoad:\s*\(\)\s*=>\s*\{\s*throw redirect\(\{\s*to:\s*"\/workspace"\s*\}\);?\s*\}/,
+		"visiting /sign-in must redirect to /workspace, never trap a judge at a dead-end form",
+	);
+	assert.equal(
+		/<form\b|authClient/.test(route),
+		false,
+		"the sign-in form must stay gone; a successful auth there would strand a private sandbox",
+	);
+	assert.ok(
+		read("src/routes/api/auth/$.ts").includes("auth.handler("),
+		"Better Auth's handler stays mounted at /api/auth/$",
 	);
 });
 

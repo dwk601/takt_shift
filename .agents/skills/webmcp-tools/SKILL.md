@@ -5,9 +5,9 @@ description: Covers takt_shift's WebMCP surface — the tools a browser agent ca
 
 # WebMCP tools
 
-Tools are a thin adapter: parse input → dispatch an existing command or call a pure read function → return a serializable result. No tool contains domain logic, SQL, or a session lookup of its own — mutating tools go through the same server-backed `dispatchCommand` as the UI, which already resolves the user (session, or the shared public-demo sandbox).
+Tools are a thin adapter: parse input → dispatch an existing command or call a pure read function → return a serializable result. No tool contains domain logic, SQL, or a session lookup of its own — mutating tools go through the same server-backed `dispatchCommand` as the UI, which already resolves the user (session, or the per-visitor anonymous cookie sandbox).
 
-The agent runs in the visitor's browser. With no Better Auth session it acts on the shared public-demo sandbox; with a session it acts on that user's sandbox. Session ≠ permission to commit.
+The agent runs in the visitor's browser. With no Better Auth session it acts on that visitor's anonymous cookie sandbox; with a session it acts on the user's sandbox. Session ≠ permission to commit.
 
 ## Boundaries
 

@@ -523,16 +523,16 @@ test("landing: the call to action keeps its element, copy and target", () => {
 	}
 });
 
-test("routes: sign-in lands the user on /workspace", () => {
+test("routes: sign-in lands the visitor on /workspace", () => {
 	const source = read("src/routes/sign-in.$.tsx");
-	const targets = [...source.matchAll(/navigate\(\{\s*to:\s*"([^"]+)"/g)].map(
+	const targets = [...source.matchAll(/redirect\(\{\s*to:\s*"([^"]+)"/g)].map(
 		(match) => match[1],
 	);
-	assert.ok(targets.length > 0, "sign-in navigates after authenticating");
+	assert.ok(targets.length > 0, "sign-in redirects before rendering");
 	assert.deepEqual(
 		[...new Set(targets)],
 		["/workspace"],
-		`the post-auth destination must be /workspace, got ${targets.join(", ")}`,
+		`visiting /sign-in must land on /workspace, got ${targets.join(", ")}`,
 	);
 });
 
@@ -551,9 +551,10 @@ test("routes: the workspace pages never branch on a client session", () => {
 		);
 	}
 	// The exclusions are deliberate, and only these two.
-	assert.ok(
+	assert.equal(
 		/authClient/.test(read("src/routes/sign-in.$.tsx")),
-		"sign-in.$.tsx is exempt because the optional sign-in form is the auth surface",
+		false,
+		"sign-in.$.tsx is a redirect into the workspace; it must not read a client session",
 	);
 	assert.equal(
 		/authClient/.test(read("src/routes/index.tsx")),

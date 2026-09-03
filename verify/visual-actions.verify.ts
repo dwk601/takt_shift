@@ -517,8 +517,9 @@ test("scenario-list: create is the one accent-filled action on the page", () => 
 // --- the public dispatch path ----------------------------------------------
 //
 // Public judging access: the server always resolves a user (a session or the
-// shared public-demo sandbox), so there is no unauthenticated result. Every
-// failed dispatch is a reducer rejection and carries `rejections`.
+// visitor's per-visitor anonymous cookie sandbox), so there is no
+// unauthenticated result. Every failed dispatch is a reducer rejection and
+// carries `rejections`.
 
 test("scenario-list: every dispatch failure is a reducer rejection", () => {
 	assert.equal(

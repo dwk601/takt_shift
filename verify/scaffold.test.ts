@@ -206,7 +206,7 @@ test("restore: no auth secret or VITE_-prefixed auth variable reaches client mod
 	);
 });
 
-test("restore: the auth client stays wired only for the optional sign-in route", () => {
+test("restore: the auth client stays wired without any session-gated chrome", () => {
 	const client = read("src/lib/auth-client.ts");
 	assert.match(client, /createAuthClient\(/);
 	assert.equal(
@@ -214,15 +214,15 @@ test("restore: the auth client stays wired only for the optional sign-in route",
 		false,
 		"the browser client must not import the server instance or its secret",
 	);
-	// Public judging access: the workspace needs no credentials, so the auth
-	// client survives only where the optional sign-in form still uses it.
+	// Public judging access: the workspace needs no credentials and the
+	// sign-in form is gone, so the auth client must not leak into routes.
 	const users = sourceFiles().filter((file) =>
 		/authClient/.test(readFileSync(file, "utf8")),
 	);
 	assert.deepEqual(
 		users.map((file) => relative(repoRoot, file)).sort(),
-		["src/lib/auth-client.ts", "src/routes/sign-in.$.tsx"],
-		`the auth client must be referenced only by itself and the sign-in route, found ${users.map((file) => relative(repoRoot, file)).join(", ")}`,
+		["src/lib/auth-client.ts"],
+		`the auth client must be referenced only by its own module, found ${users.map((file) => relative(repoRoot, file)).join(", ")}`,
 	);
 	assert.equal(
 		existsSync(join(repoRoot, "src/integrations/auth/header-user.tsx")),
@@ -244,7 +244,7 @@ test("restore: the auth client stays wired only for the optional sign-in route",
 	}
 });
 
-test("restore: sign-in is a catch-all route rendering our own form", () => {
+test("restore: sign-in is a catch-all route that redirects into the workspace", () => {
 	const splatRoute = join(repoRoot, "src/routes/sign-in.$.tsx");
 	assert.equal(
 		existsSync(splatRoute),
@@ -259,42 +259,15 @@ test("restore: sign-in is a catch-all route rendering our own form", () => {
 
 	const source = read("src/routes/sign-in.$.tsx");
 	assert.match(source, /createFileRoute\("\/sign-in\/\$"\)/);
-	assert.match(source, /<form\b/, "the route renders our own form");
-	assert.match(source, /authClient\./, "the form calls the Better Auth client");
 	assert.match(
 		source,
-		/authClient\.signIn\.email\(/,
-		"the form signs in with email and password",
+		/beforeLoad:\s*\(\)\s*=>\s*\{\s*throw redirect\(\{\s*to:\s*"\/workspace"/,
+		"visiting /sign-in must land on /workspace: a typed sign-in must not strand a judge away from the public sandbox",
 	);
-	assert.match(source, /type="password"/, "the form takes a password");
-	assert.match(
-		source,
-		/navigate\(\{\s*to:\s*"\/workspace"/,
-		"a successful sign-in lands on /workspace, not on the public landing",
-	);
-});
-
-test("restore: the sign-in route can also sign up, with the name Better Auth requires", () => {
-	const source = read("src/routes/sign-in.$.tsx");
-	assert.match(
-		source,
-		/authClient\.signUp\.email\(/,
-		"the route must offer sign-up, not only sign-in",
-	);
-	assert.match(
-		source,
-		/authClient\.signUp\.email\(\s*\{[^}]*\bname\b[^}]*\}/,
-		"signUp.email must pass name; Better Auth 1.7.2 rejects a sign-up without it",
-	);
-	assert.match(
-		source,
-		/autoComplete="name"/,
-		"the sign-up half renders a name field so name is user-supplied, not fabricated",
-	);
-	assert.match(
-		source,
-		/setName\(/,
-		"the name field is controlled by the form, not hard-coded",
+	assert.equal(
+		/<form\b|authClient|type="password"/.test(source),
+		false,
+		"the credential form must stay gone; a successful auth there would leave the public sandbox with no way back",
 	);
 });
 

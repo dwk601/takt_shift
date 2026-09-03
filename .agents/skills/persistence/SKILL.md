@@ -73,7 +73,7 @@ Do not persist derived KPIs, diffs, or violation lists.
 
 Every mutating command, including reset and commit:
 
-1. `getSessionUserId()` — the session user id, or the shared `public-demo` id when there is no session (public judging access). This always yields a usable key; it is never taken from the client.
+1. `getSessionUserId()` — the session user id, or the visitor's per-visitor anonymous id from the server-set httpOnly `takt_anon_id` cookie when there is no session (public judging access). This always yields a usable key; it is never taken from the client.
 2. Load that user's row. If none, seed with `createInitialState()` from the frozen fixture and insert.
 3. `reducer(state, command)` — pure, in-process.
 4. If `rejections.length > 0`, return without writing (state unchanged).
@@ -82,11 +82,11 @@ Every mutating command, including reset and commit:
 
 Load → reduce → save happens inside **one** server function so two tabs serialize on SQLite rather than clobbering via a process-global cache. Do not keep `SandboxState` in a module-level variable.
 
-Read path (loader / `get_scenario` hydration): `getSessionUserId()` → load-or-seed → return state. No reducer. There is no signed-out redirect; anonymous visitors load-or-seed the shared `public-demo` row.
+Read path (loader / `get_scenario` hydration): `getSessionUserId()` → load-or-seed → return state. No reducer. There is no signed-out redirect; anonymous visitors load-or-seed their own cookie-backed row.
 
 ## Seed and reset
 
-- **First request for a user** inserts `createInitialState()`. Do not re-seed on boot if a row already exists — that would wipe committed revisions. The shared `public-demo` row behaves like any other user row: seeded once on first visit, then it carries whatever the judges did to it.
+- **First request for a user** inserts `createInitialState()`. Do not re-seed on boot if a row already exists — that would wipe committed revisions. An anonymous visitor's cookie-backed row behaves like any other user row: seeded once on first visit, then it carries whatever that judge did to it.
 - **Reset** is a command. The reducer returns `createInitialState()`; this layer writes it. Reset is not `DROP TABLE` and not a fixture file overwrite.
 
 ## Server functions

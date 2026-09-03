@@ -33,7 +33,7 @@ If a UI handler contains scheduling logic, KPI math, a direct state write, or a 
 
 - `useSyncExternalStore` over a small store, not `useReducer` in React, not a mirrored `useState` of the schedule.
 - `dispatchCommand` is async once the server is the source of truth. Wait for the result; do not optimistic-update placements.
-- Hydrate `ScenarioProvider` from the server loader (public-demo user for anonymous visitors, session user otherwise). An empty in-memory `createInitialState()` is only the seed function — after restore, first paint for a returning user must come from SQLite.
+- Hydrate `ScenarioProvider` from the server loader (the visitor's anonymous cookie user for anonymous judges, the session user otherwise). An empty in-memory `createInitialState()` is only the seed function — after restore, first paint for a returning user must come from SQLite.
 
 ## Pitfalls
 

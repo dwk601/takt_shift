@@ -821,15 +821,35 @@ test("contract: the session helper is the only place a user id is derived", () =
 		/auth\.api\.getSession\(/.test(session),
 		"the helper reads the user id from the Better Auth session",
 	);
-	// Public judging access: a visitor without a session shares the stable
-	// public-demo sandbox instead of being redirected or rejected.
+	// Public judging access: a visitor without a session gets a per-visitor
+	// anonymous id carried by a server-set httpOnly cookie, so a refresh keeps
+	// its sandbox and two concurrent judges never share a row.
 	assert.ok(
-		/export\s+const\s+PUBLIC_DEMO_USER_ID\s*=\s*"public-demo"/.test(session),
-		'the stable shared judging user id is exported as PUBLIC_DEMO_USER_ID = "public-demo"',
+		/session\?\.user\.id\s*\?\?\s*anonymousUserId\(\)/.test(session),
+		"a missing session falls back to the per-visitor anonymous id, never a client value",
 	);
 	assert.ok(
-		/session\?\.user\.id\s*\?\?\s*PUBLIC_DEMO_USER_ID/.test(session),
-		"a missing session falls back to the shared public demo user, never a client value",
+		/const\s+ANONYMOUS_COOKIE\s*=\s*"takt_anon_id"/.test(session),
+		'the anonymous id round-trips through the "takt_anon_id" cookie',
+	);
+	assert.ok(
+		/getCookie\(\s*ANONYMOUS_COOKIE\s*\)/.test(session),
+		"an existing anonymous cookie is reused before a new id is minted",
+	);
+	assert.ok(
+		/crypto\.randomUUID\(\)/.test(session),
+		"the anonymous id is minted server-side with crypto, never generated on the client",
+	);
+	const setCookie = /setCookie\(\s*ANONYMOUS_COOKIE,/.exec(session);
+	assert.ok(setCookie, "the anonymous id is delivered by a server-set cookie");
+	const reuse = /getCookie\(\s*ANONYMOUS_COOKIE\s*\)/.exec(session);
+	assert.ok(
+		reuse && reuse.index < setCookie.index,
+		"the cookie must be read before it is written, so refreshes keep their sandbox",
+	);
+	assert.ok(
+		/httpOnly:\s*true/.test(session),
+		"the anonymous id cookie must be httpOnly",
 	);
 	assert.equal(
 		/Promise<string\s*\|\s*undefined>/.test(session),
@@ -845,14 +865,17 @@ test("contract: the session helper is the only place a user id is derived", () =
 		[],
 		`session lookup outside src/server/session.ts at ${found.join(", ")}`,
 	);
-	const fallbackUses = sites(
-		sourceFiles("server").filter((file) => !file.endsWith("session.ts")),
-		/PUBLIC_DEMO_USER_ID/,
-	);
+	const constantIds = sites(sourceFiles(), /public-demo|PUBLIC_DEMO_USER_ID/);
 	assert.deepEqual(
-		fallbackUses,
+		constantIds,
 		[],
-		`the demo-user fallback must live only in the session helper, found ${fallbackUses.join(", ")}`,
+		`a shared constant demo id survives at ${constantIds.join(", ")}`,
+	);
+	const mintSites = sites(sourceFiles(), /crypto\.randomUUID\(/);
+	assert.deepEqual(
+		mintSites.filter((site) => !site.startsWith("src/server/session.ts")),
+		[],
+		`id minting must live only in the session helper, found ${mintSites.join(", ")}`,
 	);
 });
 
