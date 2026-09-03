@@ -225,8 +225,8 @@ test("placeOrder: a legal move re-times the target machine and leaves others alo
 	assert.deepEqual(placementFor(result.scenario.schedule, "DOT-108"), {
 		orderId: "DOT-108",
 		machineId: "LINE-C",
-		startMinute: 225,
-		endMinute: 315,
+		startMinute: 90,
+		endMinute: 180,
 	});
 });
 
@@ -244,15 +244,15 @@ test("placeOrder: beforeOrderId null appends onto the target machine", () => {
 	assert.deepEqual(placementFor(result.scenario.schedule, "DOT-101"), {
 		orderId: "DOT-101",
 		machineId: "LINE-B",
-		startMinute: 210,
-		endMinute: 270,
+		startMinute: 195,
+		endMinute: 255,
 	});
 	// Source machine repacks from 0 without gaps.
-	assert.deepEqual(placementFor(result.scenario.schedule, "DOT-102"), {
-		orderId: "DOT-102",
+	assert.deepEqual(placementFor(result.scenario.schedule, "DOT-103"), {
+		orderId: "DOT-103",
 		machineId: "LINE-A",
 		startMinute: 0,
-		endMinute: 90,
+		endMinute: 60,
 	});
 });
 
@@ -369,7 +369,7 @@ test("optimize: is idempotent from manually edited drafts too", () => {
 	const moves: { orderId: string; machineId: string; beforeOrderId: string | null }[] =
 		[
 			{ orderId: "DOT-101", machineId: "LINE-B", beforeOrderId: null },
-			{ orderId: "DOT-110", machineId: "LINE-A", beforeOrderId: "DOT-102" },
+			{ orderId: "DOT-110", machineId: "LINE-A", beforeOrderId: "DOT-103" },
 			{ orderId: "DOT-108", machineId: "LINE-A", beforeOrderId: null },
 			{ orderId: "DOT-103", machineId: "LINE-B", beforeOrderId: null },
 			{ orderId: "DOT-105", machineId: "LINE-A", beforeOrderId: "DOT-101" },

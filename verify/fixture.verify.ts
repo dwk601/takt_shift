@@ -9,15 +9,15 @@ import { run, test } from "./harness";
 
 const EXPECTED_BASELINE: Placement[] = [
 	{ orderId: "DOT-101", machineId: "LINE-A", startMinute: 0, endMinute: 60 },
-	{ orderId: "DOT-102", machineId: "LINE-A", startMinute: 60, endMinute: 150 },
-	{ orderId: "DOT-106", machineId: "LINE-A", startMinute: 150, endMinute: 225 },
+	{ orderId: "DOT-103", machineId: "LINE-A", startMinute: 60, endMinute: 120 },
+	{ orderId: "DOT-106", machineId: "LINE-A", startMinute: 120, endMinute: 195 },
+	{ orderId: "DOT-107", machineId: "LINE-A", startMinute: 195, endMinute: 255 },
 	{ orderId: "DOT-104", machineId: "LINE-B", startMinute: 0, endMinute: 120 },
-	{ orderId: "DOT-109", machineId: "LINE-B", startMinute: 120, endMinute: 150 },
-	{ orderId: "DOT-107", machineId: "LINE-B", startMinute: 150, endMinute: 210 },
-	{ orderId: "DOT-103", machineId: "LINE-C", startMinute: 0, endMinute: 60 },
-	{ orderId: "DOT-105", machineId: "LINE-C", startMinute: 60, endMinute: 105 },
-	{ orderId: "DOT-110", machineId: "LINE-C", startMinute: 105, endMinute: 225 },
-	{ orderId: "DOT-108", machineId: "LINE-C", startMinute: 225, endMinute: 315 },
+	{ orderId: "DOT-105", machineId: "LINE-B", startMinute: 120, endMinute: 165 },
+	{ orderId: "DOT-109", machineId: "LINE-B", startMinute: 165, endMinute: 195 },
+	{ orderId: "DOT-102", machineId: "LINE-C", startMinute: 0, endMinute: 90 },
+	{ orderId: "DOT-108", machineId: "LINE-C", startMinute: 90, endMinute: 180 },
+	{ orderId: "DOT-110", machineId: "LINE-C", startMinute: 180, endMinute: 300 },
 ];
 
 test("fixture: top-level object is frozen", () => {
@@ -83,16 +83,16 @@ test("fixture: machines, calendar and orders match the frozen spec", () => {
 			order.protected,
 		]),
 		[
-			["DOT-101", "red", 60, 480, false],
+			["DOT-101", "red", 60, 240, false],
 			["DOT-102", "red", 90, 480, false],
-			["DOT-103", "blue", 60, 420, false],
+			["DOT-103", "blue", 60, 240, false],
 			["DOT-104", "white", 120, 480, true],
-			["DOT-105", "blue", 45, 360, false],
-			["DOT-106", "red", 75, 540, false],
-			["DOT-107", "green", 60, 480, false],
-			["DOT-108", "green", 90, 600, false],
-			["DOT-109", "white", 30, 240, false],
-			["DOT-110", "blue", 120, 720, false],
+			["DOT-105", "blue", 45, 240, false],
+			["DOT-106", "red", 75, 360, false],
+			["DOT-107", "green", 60, 240, false],
+			["DOT-108", "green", 90, 240, false],
+			["DOT-109", "white", 30, 180, false],
+			["DOT-110", "blue", 120, 360, false],
 		],
 	);
 	for (const order of FACTORY_FIXTURE.orders) {

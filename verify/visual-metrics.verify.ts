@@ -405,8 +405,8 @@ test("comparison-view: rising deltas read danger except onTimeOrders", () => {
 	assertTone(markup, "Makespan", 460, "text-danger");
 	assertTone(markup, "Overtime", 40, "text-danger");
 	assertTone(markup, "Paint changes", 2, "text-danger");
-	assertTone(markup, "Late orders", 1, "text-danger");
-	assertTone(markup, "On time", 3, "text-ok");
+	assertTone(markup, "Late orders", 2, "text-danger");
+	assertTone(markup, "On time", 2, "text-ok");
 });
 
 test("comparison-view: falling deltas read ok except onTimeOrders", () => {
@@ -414,8 +414,8 @@ test("comparison-view: falling deltas read ok except onTimeOrders", () => {
 	assertTone(markup, "Makespan", -460, "text-ok");
 	assertTone(markup, "Overtime", -40, "text-ok");
 	assertTone(markup, "Paint changes", -2, "text-ok");
-	assertTone(markup, "Late orders", -1, "text-ok");
-	assertTone(markup, "On time", -3, "text-danger");
+	assertTone(markup, "Late orders", -2, "text-ok");
+	assertTone(markup, "On time", -2, "text-danger");
 });
 
 test("comparison-view: zero deltas stay muted", () => {

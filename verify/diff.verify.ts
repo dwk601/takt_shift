@@ -52,11 +52,11 @@ test("diff: baseline vs baseline reports the spec KPI values", () => {
 		baselineRevision(),
 		seedCatalog(),
 	);
-	assert.equal(diff.kpis.makespanMinutes.before, 315);
+	assert.equal(diff.kpis.makespanMinutes.before, 300);
 	assert.equal(diff.kpis.overtimeMinutes.before, 0);
-	assert.equal(diff.kpis.paintChanges.before, 2);
-	assert.equal(diff.kpis.lateOrders.before, 0);
-	assert.equal(diff.kpis.onTimeOrders.before, 10);
+	assert.equal(diff.kpis.paintChanges.before, 7);
+	assert.equal(diff.kpis.lateOrders.before, 2);
+	assert.equal(diff.kpis.onTimeOrders.before, 8);
 });
 
 test("diff: delta is after - before", () => {
@@ -108,8 +108,8 @@ test("diff: a moved order is listed with kind moved and both positions", () => {
 	assert.equal(change.to.machineId, "LINE-B");
 	assert.equal(change.from.sequenceIndex, 0);
 	assert.equal(change.to.sequenceIndex, 3);
-	assert.equal(change.to.startMinute, 210);
-	assert.equal(change.to.endMinute, 270);
+	assert.equal(change.to.startMinute, 195);
+	assert.equal(change.to.endMinute, 255);
 });
 
 test("diff: a resequenced order is listed with kind resequenced", () => {
@@ -191,15 +191,15 @@ test("diff: KPIs and violations follow the supplied catalog", () => {
 		scheduleOf(
 			withPlacement(baselinePlacements(), "DOT-104", {
 				machineId: "LINE-A",
-				startMinute: 225,
-				endMinute: 345,
+				startMinute: 255,
+				endMinute: 375,
 			}),
 		),
 	);
 	const diff = diffAgainstBaseline(scenario, baselineRevision(), catalog);
-	// LINE-A 225 (+25), LINE-B 210 (+10), LINE-C 315 (+115) past minute 200.
-	assert.equal(diff.kpis.overtimeMinutes.before, 150);
-	assert.equal(diff.kpis.overtimeMinutes.after, 145 + 10 + 115);
+	// LINE-A 255 (+55), LINE-B 195 (0), LINE-C 300 (+100) past minute 200.
+	assert.equal(diff.kpis.overtimeMinutes.before, 155);
+	assert.equal(diff.kpis.overtimeMinutes.after, 175 + 0 + 100);
 	assert.ok(
 		diff.changes.some((change) => change.orderId === "DOT-104"),
 		"the move is still reported as a change",
@@ -229,8 +229,8 @@ test("diff: diffs against the passed baseline revision, not the fixture", () => 
 		number: 2,
 		schedule: scheduleOf(
 			withPlacement(baselinePlacements(), "DOT-108", {
-				startMinute: 225,
-				endMinute: 315,
+				startMinute: 90,
+				endMinute: 180,
 			}),
 		),
 	};

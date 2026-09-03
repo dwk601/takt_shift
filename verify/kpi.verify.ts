@@ -47,11 +47,11 @@ test("countPaintChanges: counts adjacent colour differences only", () => {
 
 test("computeKpis: baseline matches the spec numbers exactly", () => {
 	assert.deepEqual(computeKpis(scheduleOf(baselinePlacements()), seedCatalog()), {
-		makespanMinutes: 315,
+		makespanMinutes: 300,
 		overtimeMinutes: 0,
-		paintChanges: 2,
-		lateOrders: 0,
-		onTimeOrders: 10,
+		paintChanges: 7,
+		lateOrders: 2,
+		onTimeOrders: 8,
 	});
 });
 
@@ -90,7 +90,7 @@ test("computeKpis: no rounding of odd-minute values", () => {
 	for (const value of Object.values(kpis)) {
 		assert.equal(Number.isInteger(value), true);
 	}
-	assert.equal(kpis.makespanMinutes, 315);
+	assert.equal(kpis.makespanMinutes, 300);
 	assert.equal(kpis.overtimeMinutes, 0);
 });
 
@@ -103,34 +103,35 @@ test("computeKpis: makespan is the maximum placement end", () => {
 });
 
 test("computeKpis: late means endMinute > dueAtMinute", () => {
-	// DOT-109 is due at 240; end exactly 240 is on time, 241 is late.
-	const onTime = withPlacement(baselinePlacements(), "DOT-109", {
-		startMinute: 210,
-		endMinute: 240,
+	// The baseline already runs DOT-107 and DOT-109 past their due minutes.
+	// DOT-102 is due at 480; end exactly 480 is on time, 481 is late.
+	const onTime = withPlacement(baselinePlacements(), "DOT-102", {
+		startMinute: 390,
+		endMinute: 480,
 	});
-	assert.equal(computeKpis(scheduleOf(onTime), seedCatalog()).lateOrders, 0);
-	assert.equal(computeKpis(scheduleOf(onTime), seedCatalog()).onTimeOrders, 10);
+	assert.equal(computeKpis(scheduleOf(onTime), seedCatalog()).lateOrders, 2);
+	assert.equal(computeKpis(scheduleOf(onTime), seedCatalog()).onTimeOrders, 8);
 
-	const late = withPlacement(baselinePlacements(), "DOT-109", {
-		startMinute: 211,
-		endMinute: 241,
+	const late = withPlacement(baselinePlacements(), "DOT-102", {
+		startMinute: 391,
+		endMinute: 481,
 	});
 	const lateKpis = computeKpis(scheduleOf(late), seedCatalog());
-	assert.equal(lateKpis.lateOrders, 1);
-	assert.equal(lateKpis.onTimeOrders, 9);
+	assert.equal(lateKpis.lateOrders, 3);
+	assert.equal(lateKpis.onTimeOrders, 7);
 });
 
 test("computeKpis: paint changes are counted per machine sequence", () => {
-	// Swap DOT-109 (white) and DOT-107 (green) on LINE-B: white, green, white => 2
-	let placements = withPlacement(baselinePlacements(), "DOT-107", {
-		startMinute: 120,
-		endMinute: 180,
-	});
-	placements = withPlacement(placements, "DOT-109", {
-		startMinute: 180,
+	// Swap DOT-105 (blue) and DOT-109 (white) on LINE-B: white, white, blue => 1
+	let placements = withPlacement(baselinePlacements(), "DOT-105", {
+		startMinute: 165,
 		endMinute: 210,
 	});
-	assert.equal(computeKpis(scheduleOf(placements), seedCatalog()).paintChanges, 3);
+	placements = withPlacement(placements, "DOT-109", {
+		startMinute: 120,
+		endMinute: 150,
+	});
+	assert.equal(computeKpis(scheduleOf(placements), seedCatalog()).paintChanges, 6);
 });
 
 test("computeKpis: follows the supplied catalog, not the fixture", () => {
@@ -143,23 +144,23 @@ test("computeKpis: follows the supplied catalog, not the fixture", () => {
 
 	const schedule = scheduleOf(baselinePlacements());
 	const kpis = computeKpis(schedule, catalog);
-	// LINE-A ends 225 (+25), LINE-B 210 (+10), LINE-C 315 (+115) past 200.
-	assert.equal(kpis.overtimeMinutes, 150);
-	// DOT-101 turns blue, so LINE-A gains a change: 0 -> 1, total 2 -> 3.
-	assert.equal(kpis.paintChanges, 3);
-	// DOT-101 now ends 60 past its due minute.
-	assert.equal(kpis.lateOrders, 1);
-	assert.equal(kpis.onTimeOrders, 9);
-	assert.equal(kpis.makespanMinutes, 315);
+	// LINE-A ends 255 (+55), LINE-B 195 (0), LINE-C 300 (+100) past 200.
+	assert.equal(kpis.overtimeMinutes, 155);
+	// DOT-101 turns blue, so LINE-A loses a change: 3 -> 2, total 7 -> 6.
+	assert.equal(kpis.paintChanges, 6);
+	// DOT-101 now ends 60 past its due minute, on top of the two baseline-late.
+	assert.equal(kpis.lateOrders, 3);
+	assert.equal(kpis.onTimeOrders, 7);
+	assert.equal(kpis.makespanMinutes, 300);
 
 	assert.deepEqual(
 		computeKpis(schedule, seedCatalog()),
 		{
-			makespanMinutes: 315,
+			makespanMinutes: 300,
 			overtimeMinutes: 0,
-			paintChanges: 2,
-			lateOrders: 0,
-			onTimeOrders: 10,
+			paintChanges: 7,
+			lateOrders: 2,
+			onTimeOrders: 8,
 		},
 		"the seed catalog still yields the seed numbers",
 	);
@@ -170,7 +171,7 @@ test("computeKpis: machines with no placements come from the supplied catalog", 
 	catalog.machines = [{ id: "LINE-A", name: "Line A", capabilities: ["paint"] }];
 	const kpis = computeKpis(scheduleOf(baselinePlacements()), catalog);
 	// Placement machines are still counted, so the seed numbers are unchanged.
-	assert.equal(kpis.paintChanges, 2);
+	assert.equal(kpis.paintChanges, 7);
 	assert.equal(kpis.overtimeMinutes, 0);
 });
 
