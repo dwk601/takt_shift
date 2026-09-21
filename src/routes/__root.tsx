@@ -93,6 +93,11 @@ function RootDocument({ children }: { children: ReactNode }) {
 				<HeadContent />
 				{/* biome-ignore lint/security/noDangerouslySetInnerHtml: static, non-user-derived theme bootstrap */}
 				<script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+				<script
+					defer
+					src="https://analytics.gongu.xyz/script.js"
+					data-website-id="a2870e43-106d-4045-ac94-6092346215d7"
+				/>
 			</head>
 			<body>
 				<ReviewBoundaryContext.Provider value={{ setInReview }}>
