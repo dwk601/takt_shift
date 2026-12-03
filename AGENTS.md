@@ -32,6 +32,7 @@ These hold everywhere; the skills explain how to satisfy them, not whether to.
 - **npm only.** `package-lock.json` is authoritative; never introduce another lockfile.
 - `src/routeTree.gen.ts` is generated (`npm run generate-routes`) — never edit it manually.
 - `npm run check` (Biome: tabs, double quotes) must pass.
+- Run `npm run lint:ds` (Oxlint with `@shadcn/lint`) and fix what it reports before pushing to CI.
 - `npx tsc --noEmit` must pass, including `drizzle.config.ts`.
 - `npx tsx verify/run-all.ts` is the suite, and `verify/scaffold.test.ts` is imported by it. Do not add a `test` script unless asked.
 
